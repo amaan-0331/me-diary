@@ -1,0 +1,207 @@
+// Renders every diary screen with the sample family, as a smoke test. With
+// SHOTS=<dir> set, it also saves each screen as a PNG there:
+//   SHOTS=/tmp/shots flutter test test/diary/screens_test.dart
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:amn/diary/diary_shell.dart';
+import 'package:amn/diary/entry_page.dart';
+import 'package:amn/diary/lines/add_connection_page.dart';
+import 'package:amn/diary/lines/edit_person_page.dart';
+import 'package:amn/diary/lines/people_page.dart';
+import 'package:amn/diary/person_page.dart';
+import 'package:amn/diary/settings_page.dart';
+import 'package:amn/diary/store.dart';
+import 'package:amn/diary/write_page.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'sample.dart';
+
+Future<void> _fonts() async {
+  Future<void> load(String family, List<String> files) async {
+    final l = FontLoader(family);
+    for (final f in files) {
+      l.addFont(rootBundle.load(f));
+    }
+    await l.load();
+  }
+
+  await load('Inter', ['assets/fonts/Inter-Regular.ttf', 'assets/fonts/Inter-Medium.ttf', 'assets/fonts/Inter-SemiBold.ttf']);
+  await load('Literata', ['assets/fonts/Literata-Regular.ttf', 'assets/fonts/Literata-Medium.ttf', 'assets/fonts/Literata-Italic.ttf']);
+  await load('packages/fluentui_system_icons/FluentSystemIcons-Regular', ['packages/fluentui_system_icons/fonts/FluentSystemIcons-Regular.ttf']);
+  await load('packages/fluentui_system_icons/FluentSystemIcons-Filled', ['packages/fluentui_system_icons/fonts/FluentSystemIcons-Filled.ttf']);
+}
+
+final _shots = Platform.environment['SHOTS'];
+final _key = GlobalKey();
+
+Future<void> _shot(WidgetTester t, String name) async {
+  if (_shots == null) return;
+  await t.runAsync(() async {
+    final b = _key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    final img = await b.toImage(pixelRatio: 2);
+    final png = await img.toByteData(format: ui.ImageByteFormat.png);
+    Directory(_shots!).createSync(recursive: true);
+    File('$_shots/$name.png').writeAsBytesSync(png!.buffer.asUint8List());
+  });
+}
+
+void main() {
+  late DiaryStore store;
+  final nav = GlobalKey<NavigatorState>();
+
+  setUpAll(_fonts);
+
+  Future<void> app(WidgetTester t) async {
+    t.view.physicalSize = const Size(390 * 3, 844 * 3);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    store = (await t.runAsync(sampleStore))!;
+    await t.pumpWidget(RepaintBoundary(
+      key: _key,
+      child: DiaryScope(
+        store: store,
+        child: MaterialApp(navigatorKey: nav, debugShowCheckedModeBanner: false, home: const SizedBox()),
+      ),
+    ));
+    nav.currentState!.push(DiaryShell.route());
+    await t.pumpAndSettle();
+  }
+
+  Future<void> open(WidgetTester t, Route<void> r, {Duration settle = const Duration(milliseconds: 600)}) async {
+    nav.currentState!.push(r);
+    await t.pump();
+    await t.pump(settle);
+  }
+
+  String id(String name) => store.people.firstWhere((p) => p.name == name).id;
+
+  testWidgets('diary screens', (t) async {
+    await app(t);
+    expect(find.text('What stayed with you today?'), findsOneWidget);
+    expect(find.textContaining('ON THIS DAY'), findsOneWidget);
+    await _shot(t, '01-today');
+
+    await open(t, WritePage.route(entryId: store.entries.first.id));
+    await _shot(t, '02-write');
+    nav.currentState!.pop();
+    await t.pumpAndSettle();
+
+    await open(t, WritePage.route(start: WriteStart.memory));
+    await t.pumpAndSettle();
+    expect(find.text('When did this happen?'), findsOneWidget);
+    await _shot(t, '03-when');
+    await t.tap(find.text('Set date'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).first, 'The summer Imran and I drove to the coast.');
+    await t.pump(const Duration(seconds: 1));
+    await _shot(t, '03b-write-memory');
+    await t.tap(find.text('Done'));
+    await t.pumpAndSettle();
+    expect(store.entries.any((e) => e.text.startsWith('The summer Imran')), isTrue);
+    nav.currentState!.pop();
+    await t.pumpAndSettle();
+
+    await open(t, EntryPage.route(store.entries.first.id));
+    await _shot(t, '04-entry');
+    nav.currentState!.pop();
+    await t.pumpAndSettle();
+
+    await t.tap(find.text('Browse').last);
+    await t.pumpAndSettle();
+    expect(find.text('ON 7 DECEMBER'), findsOneWidget);
+    await _shot(t, '07-browse');
+    await t.enterText(find.byType(TextField).first, 'zara');
+    await t.pumpAndSettle();
+    expect(find.text('2 entries'), findsOneWidget);
+    await _shot(t, '07b-search');
+    await t.enterText(find.byType(TextField).first, '');
+    await t.pumpAndSettle();
+
+    await t.tap(find.text('Lines').last);
+    await t.pump();
+    DiaryScope.nav(nav.currentContext!).go(1, linesAt: 2014.55);
+    for (var i = 0; i < 30; i++) {
+      await t.pump(const Duration(milliseconds: 50));
+    }
+    await _shot(t, '05-lines-2014');
+    DiaryScope.nav(nav.currentContext!).go(1, linesAt: 2024.6);
+    for (var i = 0; i < 30; i++) {
+      await t.pump(const Duration(milliseconds: 50));
+    }
+    await _shot(t, '05b-lines-2024');
+
+    await open(t, PersonPage.route(id('Nana')));
+    expect(find.text('Write about Nana'), findsOneWidget);
+    await _shot(t, '06-person');
+    nav.currentState!.pop();
+    await t.pump(const Duration(milliseconds: 600));
+
+    await open(t, PeoplePage.route());
+    expect(find.text('FAMILY · 6'), findsOneWidget);
+    await _shot(t, '08-people');
+
+    await open(t, EditPersonPage.route(id('Mom')));
+    expect(find.text('Partner of Dad'), findsOneWidget);
+    await _shot(t, '09-edit');
+
+    await open(t, AddConnectionPage.route(id('Mom')));
+    await t.tap(find.text('Grandpa'));
+    await t.pump(const Duration(milliseconds: 900));
+    await _shot(t, '10a-add-who');
+    await t.tap(find.text('Next'));
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.text('Mom is Grandpa’s…'), findsOneWidget);
+    await t.tap(find.text('Child'));
+    await t.pump(const Duration(milliseconds: 900));
+    await _shot(t, '10b-add-rel');
+    await t.tap(find.text('Next'));
+    await t.pump(const Duration(milliseconds: 900));
+    expect(find.text('when Mom was born'), findsOneWidget);
+    expect(find.text('Mom’s line will branch from Grandpa’s'), findsOneWidget);
+    await _shot(t, '10c-add-when');
+    await t.tap(find.text('Add connection'));
+    await t.pump(const Duration(milliseconds: 600));
+    expect(store.connections.where((c) => c.a == id('Grandpa') && c.b == id('Mom')), hasLength(1));
+
+    nav.currentState!.popUntil((r) => r.settings.name == DiaryShell.routeName);
+    await t.pump(const Duration(milliseconds: 600));
+    await open(t, SettingsPage.route());
+    expect(find.text('Back up to Google Drive'), findsOneWidget);
+    await _shot(t, '11-settings');
+    nav.currentState!.pop();
+    await t.pump(const Duration(milliseconds: 600));
+  });
+
+  testWidgets('a new diary starts empty and asks for your people', (t) async {
+    t.view.physicalSize = const Size(390 * 3, 844 * 3);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    final empty = DiaryStore(Directory.systemTemp.createTempSync('diary'));
+    await t.runAsync(empty.load);
+    store = empty;
+    await t.pumpWidget(RepaintBoundary(
+      key: _key,
+      child: DiaryScope(store: empty, child: MaterialApp(navigatorKey: nav, home: const SizedBox())),
+    ));
+    nav.currentState!.push(DiaryShell.route());
+    await t.pumpAndSettle();
+    expect(find.textContaining('Your diary is empty'), findsOneWidget);
+    await _shot(t, '00-empty-today');
+    await t.tap(find.text('Lines').last);
+    await t.pump(const Duration(milliseconds: 500));
+    expect(find.text('Your life, as lines'), findsOneWidget);
+    await _shot(t, '00-empty-lines');
+    await t.tap(find.text('Add someone'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 600));
+    await t.enterText(find.byType(TextField).first, 'Mom');
+    await t.pump(const Duration(milliseconds: 200));
+    expect(empty.people.where((p) => p.name == 'Mom'), hasLength(1));
+    nav.currentState!.pop();
+    await t.pump(const Duration(milliseconds: 600));
+  });
+}

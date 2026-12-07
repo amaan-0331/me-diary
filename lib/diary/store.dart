@@ -1,0 +1,496 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:flutter/widgets.dart';
+import 'package:path_provider/path_provider.dart';
+
+import 'model.dart';
+
+/// Keeps the diary on the phone: one JSON file plus a photos folder, in
+/// the app's private storage. Every change is saved a moment later; the
+/// file is written to a temporary name first and then swapped in, so a
+/// crash mid-write never loses what was there.
+class DiaryStore extends ChangeNotifier {
+  DiaryStore(this.dir);
+
+  /// The diary's folder: `diary.json` and `photos/`.
+  final Directory dir;
+
+  static Future<DiaryStore> open() async {
+    final docs = await getApplicationDocumentsDirectory();
+    final store = DiaryStore(Directory('${docs.path}/diary'));
+    await store.load();
+    return store;
+  }
+
+  static const _version = 1;
+  static final _rand = math.Random();
+
+  final List<Entry> _entries = [];
+  final List<Person> _people = [];
+  final List<Connection> _connections = [];
+  final Map<String, Object?> settings = {};
+
+  bool _loaded = false;
+  bool get loaded => _loaded;
+
+  /// Bumped on every change: lets backup know there's something new.
+  int revision = 0;
+
+  Timer? _saveTimer;
+  Future<void>? _saving;
+
+  File get _file => File('${dir.path}/diary.json');
+  Directory get photosDir => Directory('${dir.path}/photos');
+  File photo(String name) => File('${photosDir.path}/$name');
+
+  /// Newest first.
+  List<Entry> get entries => List.unmodifiable(_entries);
+  List<Person> get people => List.unmodifiable(_people);
+  List<Connection> get connections => List.unmodifiable(_connections);
+
+  Person get you => _people.firstWhere((p) => p.isYou);
+
+  Person? person(String id) {
+    for (final p in _people) {
+      if (p.id == id) return p;
+    }
+    return null;
+  }
+
+  Entry? entry(String id) {
+    for (final e in _entries) {
+      if (e.id == id) return e;
+    }
+    return null;
+  }
+
+  static String newId() =>
+      DateTime.now().microsecondsSinceEpoch.toRadixString(36) + _rand.nextInt(1 << 20).toRadixString(36).padLeft(4, '0');
+
+  // Loading and saving --------------------------------------------------
+
+  Future<void> load() async {
+    _entries.clear();
+    _people.clear();
+    _connections.clear();
+    settings.clear();
+    Map<String, Object?>? json;
+    for (final f in [_file, File('${_file.path}.bak')]) {
+      if (!f.existsSync()) continue;
+      try {
+        json = jsonDecode(await f.readAsString()) as Map<String, Object?>;
+        break;
+      } catch (e) {
+        debugPrint('Diary: could not read ${f.path}: $e');
+      }
+    }
+    if (json != null) _read(json);
+    if (!_people.any((p) => p.isYou)) {
+      _people.insert(0, Person(id: 'you', name: 'You', color: youColor, group: PersonGroup.you));
+    }
+    _sortEntries();
+    _loaded = true;
+    notifyListeners();
+  }
+
+  void _read(Map<String, Object?> json) {
+    for (final e in (json['entries'] as List? ?? const [])) {
+      _entries.add(Entry.fromJson((e as Map).cast()));
+    }
+    for (final p in (json['people'] as List? ?? const [])) {
+      _people.add(Person.fromJson((p as Map).cast()));
+    }
+    for (final c in (json['connections'] as List? ?? const [])) {
+      _connections.add(Connection.fromJson((c as Map).cast()));
+    }
+    settings.addAll((json['settings'] as Map? ?? const {}).cast());
+  }
+
+  Map<String, Object?> toJson() => {
+        'v': _version,
+        'entries': [for (final e in _entries) e.toJson()],
+        'people': [for (final p in _people) p.toJson()],
+        'connections': [for (final c in _connections) c.toJson()],
+        'settings': settings,
+      };
+
+  /// Something changed: tell the screens now, write the file shortly.
+  /// [content] is false for settings, which backups don't wait on.
+  void changed({bool content = true}) {
+    revision++;
+    if (content) settings['lastChange'] = DateTime.now().millisecondsSinceEpoch;
+    notifyListeners();
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(milliseconds: 400), flush);
+  }
+
+  /// Writes now if anything is waiting to be written.
+  Future<void> flush() async {
+    _saveTimer?.cancel();
+    _saveTimer = null;
+    while (_saving != null) {
+      await _saving;
+    }
+    final done = _write();
+    _saving = done;
+    try {
+      await done;
+    } finally {
+      _saving = null;
+    }
+  }
+
+  Future<void> _write() async {
+    await dir.create(recursive: true);
+    final text = jsonEncode(toJson());
+    final tmp = File('${_file.path}.tmp');
+    await tmp.writeAsString(text, flush: true);
+    if (_file.existsSync()) await _file.copy('${_file.path}.bak');
+    await tmp.rename(_file.path);
+  }
+
+  /// Replaces the whole diary with [json] (from a backup).
+  Future<void> replaceWith(Map<String, Object?> json) async {
+    _entries.clear();
+    _people.clear();
+    _connections.clear();
+    settings.removeWhere((k, _) => !k.startsWith('backup'));
+    final keep = Map.of(settings);
+    _read(json);
+    settings.addAll(keep);
+    if (!_people.any((p) => p.isYou)) {
+      _people.insert(0, Person(id: 'you', name: 'You', color: youColor, group: PersonGroup.you));
+    }
+    _sortEntries();
+    changed();
+    await flush();
+  }
+
+  void setSetting(String key, Object? value) {
+    if (value == null) {
+      settings.remove(key);
+    } else {
+      settings[key] = value;
+    }
+    changed(content: false);
+  }
+
+  // Entries -------------------------------------------------------------
+
+  void _sortEntries() => _entries.sort((a, b) {
+        final c = b.t.compareTo(a.t);
+        return c != 0 ? c : b.written.compareTo(a.written);
+      });
+
+  /// Adds the entry, or saves changes to it.
+  void putEntry(Entry e) {
+    e.edited = DateTime.now();
+    final i = _entries.indexWhere((x) => x.id == e.id);
+    if (i < 0) {
+      _entries.add(e);
+    } else {
+      _entries[i] = e;
+    }
+    _sortEntries();
+    changed();
+  }
+
+  void deleteEntry(String id) {
+    final e = entry(id);
+    if (e == null) return;
+    _entries.remove(e);
+    for (final name in e.photos) {
+      _deletePhoto(name);
+    }
+    changed();
+  }
+
+  /// Copies a picked photo into the diary and returns its name.
+  Future<String> addPhoto(File source) async {
+    await photosDir.create(recursive: true);
+    final dot = source.path.lastIndexOf('.');
+    final ext = dot > 0 && source.path.length - dot <= 5 ? source.path.substring(dot).toLowerCase() : '.jpg';
+    final name = '${newId()}$ext';
+    await source.copy(photo(name).path);
+    return name;
+  }
+
+  /// Removes photo files no entry uses any more (say, added to a draft
+  /// that was then thrown away).
+  void dropPhotos(Iterable<String> names) {
+    final used = {for (final e in _entries) ...e.photos};
+    for (final n in names) {
+      if (!used.contains(n)) _deletePhoto(n);
+    }
+  }
+
+  void _deletePhoto(String name) {
+    try {
+      final f = photo(name);
+      if (f.existsSync()) f.deleteSync();
+    } catch (_) {}
+  }
+
+  // People and connections ---------------------------------------------
+
+  Person addPerson(String name, {PersonGroup group = PersonGroup.friend, Color? color, FuzzyDate? since}) {
+    final p = Person(id: newId(), name: name.trim(), color: color ?? nextColor(), group: group, since: since);
+    _people.add(p);
+    changed();
+    return p;
+  }
+
+  void putPerson(Person p) {
+    final i = _people.indexWhere((x) => x.id == p.id);
+    if (i < 0) {
+      _people.add(p);
+    } else {
+      _people[i] = p;
+    }
+    changed();
+  }
+
+  void deletePerson(String id) {
+    final p = person(id);
+    if (p == null || p.isYou) return;
+    _people.remove(p);
+    _connections.removeWhere((c) => c.involves(id));
+    for (final e in _entries) {
+      e.people.remove(id);
+    }
+    changed();
+  }
+
+  /// The colour fewest people have.
+  Color nextColor() {
+    final counts = {for (final c in personColors) c.$1.toARGB32(): 0};
+    for (final p in _people) {
+      final k = p.color.toARGB32();
+      if (counts.containsKey(k)) counts[k] = counts[k]! + 1;
+    }
+    final least = counts.values.reduce(math.min);
+    return Color(counts.entries.firstWhere((e) => e.value == least).key);
+  }
+
+  Connection connect(String a, String b, Kind kind, {String? label, FuzzyDate? since, FuzzyDate? until}) {
+    final c = Connection(id: newId(), a: a, b: b, kind: kind, label: label, since: since, until: until);
+    _connections.add(c);
+    changed();
+    return c;
+  }
+
+  void putConnection(Connection c) {
+    final i = _connections.indexWhere((x) => x.id == c.id);
+    if (i >= 0) _connections[i] = c;
+    changed();
+  }
+
+  void disconnect(String id) {
+    _connections.removeWhere((c) => c.id == id);
+    changed();
+  }
+
+  List<Connection> connectionsOf(String id) => [for (final c in _connections) if (c.involves(id)) c];
+
+  List<String> parentsOf(String id) => [for (final c in _connections) if (c.kind == Kind.parent && c.b == id) c.a];
+  List<String> childrenOf(String id) => [for (final c in _connections) if (c.kind == Kind.parent && c.a == id) c.b];
+  List<String> partnersOf(String id) => [for (final c in _connections) if (c.kind == Kind.partner && c.involves(id)) c.other(id)];
+  List<String> siblingsOf(String id) {
+    final out = <String>{
+      for (final c in _connections)
+        if (c.kind == Kind.sibling && c.involves(id)) c.other(id),
+      for (final p in parentsOf(id)) ...childrenOf(p),
+    }..remove(id);
+    return out.toList();
+  }
+
+  /// What someone is to you, worked out from the connections: "Your
+  /// parent", "Your grandparent", "Your sister"… or null when they aren't
+  /// linked to you.
+  String? relationToYou(String id) {
+    final me = you.id;
+    if (id == me) return null;
+    final direct = [for (final c in _connections) if (c.involves(id) && c.involves(me)) c];
+    for (final c in direct) {
+      switch (c.kind) {
+        case Kind.partner:
+          return 'Your partner';
+        case Kind.parent:
+          return c.a == id ? 'Your parent' : 'Your child';
+        case Kind.sibling:
+          return 'Your sibling';
+        case Kind.friend:
+          return 'Friend';
+        case Kind.other:
+          return c.label?.isNotEmpty == true ? _cap(c.label!) : null;
+      }
+    }
+    final parents = parentsOf(me);
+    final grand = {for (final p in parents) ...parentsOf(p)};
+    if (grand.contains(id) || grand.any((g) => partnersOf(g).contains(id))) return 'Your grandparent';
+    if (siblingsOf(me).contains(id)) return 'Your sibling';
+    if (parents.any((p) => partnersOf(p).contains(id))) return 'Your parent’s partner';
+    if (parents.any((p) => siblingsOf(p).contains(id))) return 'Your aunt or uncle';
+    final kids = childrenOf(me);
+    if (kids.any((k) => childrenOf(k).contains(id))) return 'Your grandchild';
+    if (partnersOf(me).any((p) => parentsOf(p).contains(id))) return 'Your partner’s parent';
+    if (siblingsOf(me).any((s) => childrenOf(s).contains(id))) return 'Your niece or nephew';
+    return null;
+  }
+
+  static String _cap(String s) => s[0].toUpperCase() + s.substring(1);
+
+  /// A short line for lists: what they are to you, else their group.
+  String describe(Person p) {
+    if (p.isYou) {
+      final partner = partnersOf(p.id).map(person).whereType<Person>().firstOrNull;
+      final c = partner == null ? null : _connections.firstWhere((c) => c.kind == Kind.partner && c.involves(p.id) && c.involves(partner.id));
+      if (partner != null) return 'With ${partner.name}${c?.since != null ? ' since ${c!.since!.year}' : ''}';
+      return 'That’s you';
+    }
+    final rel = relationToYou(p.id) ?? (p.group == PersonGroup.family ? 'Family' : p.group == PersonGroup.friend ? 'Friend' : 'Someone you know');
+    return p.left == Left.drifted ? '$rel · drifted apart' : rel;
+  }
+
+  // Queries ------------------------------------------------------------
+
+  List<Entry> entriesWith(String personId) => [for (final e in _entries) if (e.people.contains(personId)) e];
+
+  /// Entries on this day and month in any year, newest first.
+  List<Entry> onDay(int month, int day) => [for (final e in _entries) if (e.date.month == month && e.date.day == day) e];
+
+  /// Entries on a date in an earlier year: "on this day".
+  List<Entry> onThisDay(DateTime now) => [
+        for (final e in _entries)
+          if (e.date.month == now.month && e.date.day == now.day && e.date.year < now.year) e,
+      ];
+
+  /// Days of [year]/[month] that have entries.
+  Set<int> daysWritten(int year, int month) => {
+        for (final e in _entries)
+          if (e.date.year == year && e.date.month == month && e.date.day != null) e.date.day!,
+      };
+
+  List<Entry> inMonthOnly(int year, int month) =>
+      [for (final e in _entries) if (e.date.year == year && e.date.month == month && e.date.day == null) e];
+
+  /// Places used so far, most used first.
+  List<String> places() {
+    final counts = <String, int>{};
+    for (final e in _entries) {
+      final p = e.place;
+      if (p != null && p.isNotEmpty) counts[p] = (counts[p] ?? 0) + 1;
+    }
+    return counts.keys.toList()..sort((a, b) => counts[b]!.compareTo(counts[a]!));
+  }
+
+  /// Finds entries by words, people's names and places.
+  List<Entry> search({String query = '', String? person, String? place, Mood? mood, bool photos = false}) {
+    final words = query.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    final names = {for (final p in _people) p.id: p.name.toLowerCase()};
+    return [
+      for (final e in _entries)
+        if ((person == null || e.people.contains(person)) &&
+            (place == null || e.place == place) &&
+            (mood == null || e.mood == mood) &&
+            (!photos || e.photos.isNotEmpty) &&
+            words.every((w) {
+              if (e.text.toLowerCase().contains(w)) return true;
+              if ((e.place ?? '').toLowerCase().contains(w)) return true;
+              if (e.date.label.toLowerCase().contains(w)) return true;
+              return e.people.any((id) => (names[id] ?? '').contains(w));
+            }))
+          e,
+    ];
+  }
+}
+
+/// Puts the [DiaryStore] and [DiaryNav] above the app. The store is opened
+/// the first time something asks for it.
+class DiaryScope extends StatefulWidget {
+  const DiaryScope({super.key, required this.child, this.store});
+
+  final Widget child;
+
+  /// For tests: a store to use instead of the one on disk.
+  final DiaryStore? store;
+
+  static DiaryStore? maybeStore(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_DiaryInherited>()?.notifier;
+
+  /// The store, rebuilding [context] when the diary changes.
+  static DiaryStore of(BuildContext context) => maybeStore(context)!;
+
+  /// The store, without listening.
+  static DiaryStore read(BuildContext context) =>
+      (context.getElementForInheritedWidgetOfExactType<_DiaryInherited>()!.widget as _DiaryInherited).notifier!;
+
+  static DiaryNav nav(BuildContext context) => context.findAncestorStateOfType<_DiaryScopeState>()!.nav;
+
+  /// Opens the diary from disk if it isn't open yet.
+  static Future<void> ensureOpen(BuildContext context) => context.findAncestorStateOfType<_DiaryScopeState>()!.ensureOpen();
+
+  @override
+  State<DiaryScope> createState() => _DiaryScopeState();
+}
+
+class _DiaryScopeState extends State<DiaryScope> with WidgetsBindingObserver {
+  DiaryStore? _store;
+  Future<void>? _opening;
+  final nav = DiaryNav();
+
+  @override
+  void initState() {
+    super.initState();
+    _store = widget.store;
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  Future<void> ensureOpen() => _store != null
+      ? Future.value()
+      : _opening ??= DiaryStore.open().then((s) {
+          if (mounted) setState(() => _store = s);
+        });
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) _store?.flush();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    nav.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _DiaryInherited(notifier: _store, child: widget.child);
+}
+
+class _DiaryInherited extends InheritedNotifier<DiaryStore> {
+  const _DiaryInherited({required super.notifier, required super.child});
+}
+
+/// Moves between the diary's tabs from anywhere: "see it in Lines", "see
+/// all memories with Nana".
+class DiaryNav extends ChangeNotifier {
+  int tab = 0;
+
+  /// For Lines: the moment to move to.
+  double? linesAt;
+
+  /// For Browse: a person to filter by, or a search to focus.
+  String? browsePerson;
+  bool focusSearch = false;
+
+  void go(int tab, {double? linesAt, String? browsePerson, bool focusSearch = false}) {
+    this.tab = tab;
+    this.linesAt = linesAt;
+    this.browsePerson = browsePerson;
+    this.focusSearch = focusSearch;
+    notifyListeners();
+  }
+}

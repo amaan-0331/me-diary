@@ -1,0 +1,491 @@
+import 'dart:async';
+
+import 'package:amn_widgets/amn_widgets.dart';
+import 'package:fluentui_system_icons/fluentui_system_icons.dart';
+import 'package:flutter/material.dart';
+
+import 'entry_page.dart';
+import 'model.dart';
+import 'person_page.dart';
+import 'sheets.dart';
+import 'store.dart';
+import 'theme.dart';
+import 'when_sheet.dart';
+import 'widgets.dart';
+
+/// What to open straight away on a new entry.
+enum WriteStart { text, photo, someone, memory }
+
+/// Writing: the words first, everything else a tap away. Saves as you go;
+/// nothing is lost if you leave.
+class WritePage extends StatefulWidget {
+  const WritePage({super.key, this.entryId, this.start = WriteStart.text, this.withPerson});
+
+  /// The entry to change; null for a new one.
+  final String? entryId;
+  final WriteStart start;
+  final String? withPerson;
+
+  static Route<void> route({String? entryId, WriteStart start = WriteStart.text, String? withPerson}) =>
+      diaryRoute((_) => WritePage(entryId: entryId, start: start, withPerson: withPerson), sheet: true);
+
+  @override
+  State<WritePage> createState() => _WritePageState();
+}
+
+enum _Saved { nothing, saving, saved }
+
+class _WritePageState extends State<WritePage> {
+  late final DiaryStore _store;
+  late Entry _e;
+  late final bool _isNew;
+  late final TextEditingController _text;
+  final _focus = FocusNode();
+  Timer? _debounce;
+  _Saved _saved = _Saved.nothing;
+  bool _inStore = false;
+  bool _closed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _store = DiaryScope.read(context);
+    final existing = widget.entryId == null ? null : _store.entry(widget.entryId!);
+    _isNew = existing == null;
+    final now = DateTime.now();
+    _e =
+        existing?.copy() ??
+        Entry(id: DiaryStore.newId(), date: FuzzyDate.of(now), minute: now.hour * 60 + now.minute, written: now, people: [?widget.withPerson]);
+    _inStore = !_isNew;
+    _text = TextEditingController(text: _e.text)..addListener(_onText);
+    if (_isNew) _fetchWeather();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _startWith(widget.start));
+  }
+
+  Future<void> _startWith(WriteStart s) async {
+    switch (s) {
+      case WriteStart.text:
+        if (_isNew) _focus.requestFocus();
+      case WriteStart.photo:
+        await _addPhotos();
+      case WriteStart.someone:
+        await _pickPeople();
+      case WriteStart.memory:
+        _e
+          ..date = FuzzyDate.year(DateTime.now().year - 5)
+          ..minute = null
+          ..weather = null;
+        setState(() {});
+        await _pickDate();
+        if (mounted) _focus.requestFocus();
+    }
+  }
+
+  // The weather widget's latest reading, if it's recent.
+  Future<void> _fetchWeather() async {
+    try {
+      final placed = await WidgetBridge.listWidgets();
+      final now = DateTime.now().millisecondsSinceEpoch;
+      for (final w in placed.widgets) {
+        if (w.kind != 'weather' || w.tempC == null || w.condition == null) continue;
+        if (w.fetchedAt != null && now - w.fetchedAt! > 3 * 3600 * 1000) continue;
+        if (!mounted || !_isToday) return;
+        setState(() {
+          _e.weather = EntryWeather(tempC: w.tempC!, condition: w.condition!);
+          _fahrenheit = placed.fahrenheit;
+        });
+        return;
+      }
+    } catch (_) {
+      // No widgets bridge (tests, or not on Android): no weather.
+    }
+  }
+
+  bool _fahrenheit = false;
+
+  bool get _isToday => _e.date.sameDay(DateTime.now());
+
+  void _onText() {
+    if (_e.text == _text.text) return;
+    _e.text = _text.text;
+    _changed();
+  }
+
+  void _changed() {
+    setState(() => _saved = _Saved.saving);
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 700), _save);
+  }
+
+  void _save() {
+    _debounce?.cancel();
+    if (_e.isEmpty) {
+      if (_inStore && _isNew) {
+        _store.deleteEntry(_e.id);
+        _inStore = false;
+      }
+      if (mounted) setState(() => _saved = _Saved.nothing);
+      return;
+    }
+    _store.putEntry(_e.copy());
+    _inStore = true;
+    if (mounted) setState(() => _saved = _Saved.saved);
+  }
+
+  /// Leaving: keep it if there's anything in it; a new empty one goes.
+  void _commit() {
+    if (_closed) return;
+    _closed = true;
+    _debounce?.cancel();
+    if (_e.isEmpty) {
+      if (_isNew) {
+        if (_inStore) _store.deleteEntry(_e.id);
+        _store.dropPhotos(_e.photos);
+      } else {
+        // Emptied an existing entry: keep what it had rather than lose it silently.
+        return;
+      }
+    } else {
+      _store.putEntry(_e.copy());
+    }
+    _store.flush();
+  }
+
+  void _done() {
+    _commit();
+    final nav = Navigator.of(context);
+    if (_isNew && !_e.isEmpty) {
+      nav.pushReplacement(EntryPage.route(_e.id));
+    } else {
+      nav.pop();
+    }
+  }
+
+  @override
+  void dispose() {
+    if (!_closed) scheduleMicrotask(_commit);
+    _debounce?.cancel();
+    _text.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  // Things to add -------------------------------------------------------
+
+  Future<void> _pickDate() async {
+    final now = DateTime.now();
+    final pick = await pickWhen(context, initial: _e.date, secondaryValue: FuzzyDate.of(now));
+    final d = pick?.date;
+    if (d == null || !mounted) return;
+    setState(() {
+      final wasToday = _isToday;
+      _e.date = d;
+      if (d.sameDay(now)) {
+        if (!wasToday || _e.minute == null) _e.minute = now.hour * 60 + now.minute;
+      } else {
+        _e.weather = null;
+        // The time it was written doesn't belong to another day.
+        if (d.day == null || wasToday) _e.minute = null;
+      }
+    });
+    _changed();
+  }
+
+  Future<void> _addPhotos() async {
+    final names = await addPhotos(context);
+    if (names.isEmpty || !mounted) return;
+    setState(() => _e.photos.addAll(names));
+    _changed();
+  }
+
+  Future<void> _pickPeople() async {
+    final ids = await pickPeople(context, _e.people);
+    if (ids == null || !mounted) return;
+    setState(() => _e.people = ids);
+    _changed();
+  }
+
+  Future<void> _pickMood() async {
+    final m = await pickMood(context, _e.mood);
+    if (m == null || !mounted) return;
+    setState(() => _e.mood = m.$1);
+    _changed();
+  }
+
+  Future<void> _pickPlace() async {
+    final p = await pickPlace(context, _e.place);
+    if (p == null || !mounted) return;
+    setState(() => _e.place = p.$1);
+    _changed();
+  }
+
+  void _photoMenu(String name) => showModalBottomSheet<void>(
+    context: context,
+    builder: (context) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SheetHandle(),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: DiaryPhoto(name, height: 220, width: double.infinity, cacheWidth: 900),
+          ),
+          ListTile(
+            leading: const Icon(FluentIcons.delete_24_regular, color: Color(0xFFF2766B)),
+            title: Text('Remove photo', style: Txt.sans(15, color: const Color(0xFFF2766B))),
+            onTap: () {
+              Navigator.pop(context);
+              setState(() => _e.photos.remove(name));
+              _store.dropPhotos([name]);
+              _changed();
+            },
+          ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    ),
+  );
+
+  // Building ---------------------------------------------------------------
+
+  String get _dateLabel {
+    final d = _e.date;
+    if (d.day == null) return d.label;
+    final day = relativeDay(d);
+    final m = _e.minute;
+    return m == null ? day : '$day, ${clock(context, m)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final people = _e.people.map(_store.person).whereType<Person>().toList();
+    final memory = !_isToday;
+    return PopScope(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) _commit();
+      },
+      child: Scaffold(
+        body: SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+                child: Row(
+                  children: [
+                    RoundButton(icon: FluentIcons.dismiss_24_regular, label: 'Close', onTap: () => Navigator.maybePop(context)),
+                    const Spacer(),
+                    Pill(
+                      onTap: _pickDate,
+                      height: 40,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(_dateLabel, style: Txt.sans(14, weight: FontWeight.w500)),
+                          const SizedBox(width: 6),
+                          const Icon(FluentIcons.chevron_down_16_regular, size: 16, color: Tone.sub),
+                        ],
+                      ),
+                    ),
+                    const Spacer(),
+                    TextButton(onPressed: _done, child: const Text('Done')),
+                  ],
+                ),
+              ),
+              if (_e.weather != null || _e.place != null || _e.mood != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        if (_e.weather != null)
+                          InfoChip(
+                            icon: FluentIcons.weather_partly_cloudy_day_20_regular,
+                            label: _e.weather!.label(fahrenheit: _fahrenheit),
+                            onRemove: () {
+                              setState(() => _e.weather = null);
+                              _changed();
+                            },
+                          ),
+                        if (_e.place != null)
+                          InfoChip(
+                            icon: FluentIcons.location_20_regular,
+                            label: _e.place!,
+                            onTap: _pickPlace,
+                            onRemove: () {
+                              setState(() => _e.place = null);
+                              _changed();
+                            },
+                          ),
+                        if (_e.mood != null)
+                          InfoChip(
+                            icon: FluentIcons.circle_16_filled,
+                            color: _e.mood!.color,
+                            label: _e.mood!.label,
+                            onTap: _pickMood,
+                            onRemove: () {
+                              setState(() => _e.mood = null);
+                              _changed();
+                            },
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(24, 18, 24, 24),
+                  children: [
+                    TextField(
+                      controller: _text,
+                      focusNode: _focus,
+                      maxLines: null,
+                      minLines: 6,
+                      keyboardType: TextInputType.multiline,
+                      textCapitalization: TextCapitalization.sentences,
+                      style: Txt.serif(19, height: 1.65),
+                      decoration: InputDecoration(
+                        hintText: memory ? 'What do you remember?' : 'What stayed with you today?',
+                        hintStyle: Txt.serif(19, height: 1.65, color: Tone.faint),
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                    ),
+                    if (_e.photos.isNotEmpty) ...[
+                      const SizedBox(height: 18),
+                      SizedBox(
+                        height: 104,
+                        child: ListView(
+                          scrollDirection: Axis.horizontal,
+                          children: [
+                            for (final p in _e.photos)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 10),
+                                child: Semantics(
+                                  button: true,
+                                  label: 'Photo',
+                                  child: GestureDetector(onTap: () => _photoMenu(p), child: DiaryPhoto(p, width: 104, height: 104, cacheWidth: 312)),
+                                ),
+                              ),
+                            _DashedAdd(onTap: _addPhotos),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 22),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text('With', style: Txt.sans(13, color: Tone.faint)),
+                        for (final p in people)
+                          PersonChip(
+                            p,
+                            onTap: () => Navigator.push(context, PersonPage.route(p.id)),
+                            onRemove: () {
+                              setState(() => _e.people.remove(p.id));
+                              _changed();
+                            },
+                          ),
+                        Pill(
+                          filled: false,
+                          onTap: _pickPeople,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(FluentIcons.add_16_regular),
+                              const SizedBox(width: 6),
+                              Text('Someone', style: Txt.sans(14, color: Tone.sub)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                decoration: const BoxDecoration(
+                  color: Tone.bar,
+                  border: Border(top: BorderSide(color: Tone.rule)),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                child: Row(
+                  children: [
+                    RoundButton(icon: FluentIcons.camera_24_regular, label: 'Add photo', color: Tone.soft, size: 48, onTap: _addPhotos),
+                    RoundButton(icon: FluentIcons.person_add_24_regular, label: 'Tag someone', color: Tone.soft, size: 48, onTap: _pickPeople),
+                    RoundButton(icon: FluentIcons.emoji_24_regular, label: 'How did it feel', color: Tone.soft, size: 48, onTap: _pickMood),
+                    RoundButton(icon: FluentIcons.location_24_regular, label: 'Place', color: Tone.soft, size: 48, onTap: _pickPlace),
+                    const Spacer(),
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 200),
+                      child: switch (_saved) {
+                        _Saved.nothing => const SizedBox.shrink(),
+                        _Saved.saving => Padding(
+                          key: const ValueKey('saving'),
+                          padding: const EdgeInsets.only(right: 8),
+                          child: Text('Saving…', style: Txt.sans(13, color: Tone.faint)),
+                        ),
+                        _Saved.saved => Padding(
+                          key: const ValueKey('saved'),
+                          padding: const EdgeInsets.only(right: 8),
+                          child: Row(
+                            children: [
+                              const Icon(FluentIcons.checkmark_16_regular, size: 16, color: Tone.faint),
+                              const SizedBox(width: 6),
+                              Text('Saved', style: Txt.sans(13, color: Tone.faint)),
+                            ],
+                          ),
+                        ),
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DashedAdd extends StatelessWidget {
+  const _DashedAdd({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: 'Add a photo',
+    child: GestureDetector(
+      onTap: onTap,
+      child: CustomPaint(
+        painter: _Dashes(),
+        child: const SizedBox(width: 104, height: 104, child: Icon(FluentIcons.add_24_regular, color: Tone.sub)),
+      ),
+    ),
+  );
+}
+
+class _Dashes extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rr = RRect.fromRectAndRadius((Offset.zero & size).deflate(.75), const Radius.circular(14));
+    final p = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..color = const Color(0xFF3A3D4C);
+    for (final m in (Path()..addRRect(rr)).computeMetrics()) {
+      for (var d = 0.0; d < m.length; d += 9) {
+        canvas.drawPath(m.extractPath(d, d + 5), p);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Dashes old) => false;
+}
