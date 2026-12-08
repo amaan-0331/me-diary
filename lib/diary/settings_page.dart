@@ -1,8 +1,10 @@
+import 'package:flutter/services.dart';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'backup.dart';
 import 'model.dart';
+import 'sheets.dart';
 import 'store.dart';
 import 'theme.dart';
 import 'when_sheet.dart';
@@ -22,55 +24,182 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   bool _busy = false;
 
-  Future<void> _run(Future<void> Function() f) async {
-    setState(() => _busy = true);
+  /// What's going on while [_busy], for the backup card.
+  String? _doing;
+
+  @override
+  void initState() {
+    super.initState();
+    Backup.refresh();
+  }
+
+  Future<void> _run(String doing, Future<void> Function() f) async {
+    setState(() {
+      _busy = true;
+      _doing = doing;
+    });
     try {
       await f();
+    } on PlatformException catch (e) {
+      _say(e.message ?? e.code);
+    } on FormatException catch (e) {
+      _say(e.message);
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _doing = null;
+        });
+      }
     }
   }
 
-  void _say(String s) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s)));
+  void _say(String s) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s)));
+  }
 
-  Future<void> _choose() => _run(() async {
+  /// Sign in, then, if Drive already has a backup, ask what to do with it
+  /// (the way WhatsApp asks on a new phone).
+  Future<void> _connect() => _run('Signing in…', () async {
         final store = DiaryScope.read(context);
-        try {
-          final ok = await Backup.choose(store);
-          if (ok) _say('Backed up. It will keep itself up to date.');
-        } catch (e) {
-          _say('Couldn’t set up the backup: $e');
-        }
-      });
-
-  Future<void> _now() => _run(() async {
-        final ok = await Backup.backUp(DiaryScope.read(context));
-        _say(ok ? 'Backed up' : 'Couldn’t back up. Try choosing the file again.');
-      });
-
-  Future<void> _restore() => _run(() async {
-        final store = DiaryScope.read(context);
-        RestorePlan? plan;
-        try {
-          plan = await Backup.open();
-        } on FormatException catch (e) {
-          _say(e.message);
-          return;
-        } catch (e) {
-          _say('Couldn’t open that file: $e');
+        final before = Backup.status.value;
+        final account = await Backup.connect();
+        if (account == null || !mounted) return;
+        // Signing in again to the same account: carry on.
+        if (before.enabled && before.account == account) {
+          await Backup.backUp();
+          _say('Backed up');
           return;
         }
+        setState(() => _doing = 'Looking for a backup…');
+        final plan = await Backup.find();
+        if (plan != null) {
+          if (!mounted) return;
+          final choice = await _found(context, plan, account, store.entries.length);
+          if (choice == null) {
+            await Backup.turnOff();
+            return;
+          }
+          if (choice == _Choice.restore) {
+            setState(() => _doing = 'Restoring…');
+            await plan.apply(store);
+            await Backup.enable();
+            _say('Restored ${plan.entries} entries. Backing up to $account');
+            return;
+          }
+        }
+        await Backup.enable();
+        if (store.entries.isNotEmpty) {
+          setState(() => _doing = 'Backing up…');
+          await Backup.backUp();
+        }
+        _say('Backing up to $account');
+      });
+
+  Future<void> _now() => _run('Backing up…', () async {
+        await DiaryScope.read(context).flush();
+        await Backup.backUp();
+        _say('Backed up');
+      });
+
+  Future<void> _turnOff() async {
+    final ok = await confirm(
+      context,
+      title: 'Turn off backup?',
+      body: 'AMN stops backing up and signs out of Google. The last backup stays in your Drive, '
+          'and you can restore it when you sign in again.',
+      action: 'Turn off',
+    );
+    if (ok) await _run('Turning off…', Backup.turnOff);
+  }
+
+  Future<void> _frequency() async {
+    final current = Backup.status.value.frequency;
+    final pick = await showModalBottomSheet<BackupFrequency>(
+      context: context,
+      useSafeArea: true,
+      builder: (context) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SheetHandle(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+            child: Text('Back up to Google Drive', style: Txt.serif(24, height: 1.25)),
+          ),
+          for (final f in BackupFrequency.values)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: ChoiceRow(
+                color: f == BackupFrequency.manual ? Tone.dim : Tone.amber,
+                title: f.label,
+                sub: f == BackupFrequency.write ? 'A little after you write, and when you leave the app' : null,
+                on: f == current,
+                onTap: () => Navigator.pop(context, f),
+              ),
+            ),
+          SizedBox(height: 16 + MediaQuery.viewPaddingOf(context).bottom),
+        ],
+      ),
+    );
+    if (pick != null && pick != current) await Backup.configure(frequency: pick);
+  }
+
+  Future<void> _restoreDrive() => _run('Looking for a backup…', () async {
+        final store = DiaryScope.read(context);
+        final st = Backup.status.value;
+        var account = st.account;
+        if (!st.enabled || account == null) {
+          setState(() => _doing = 'Signing in…');
+          account = await Backup.connect();
+          if (account == null) return;
+          setState(() => _doing = 'Looking for a backup…');
+        }
+        final plan = await Backup.find();
+        if (plan == null) {
+          _say('There’s no diary backup in $account’s Google Drive');
+          if (!st.enabled) await Backup.turnOff();
+          return;
+        }
+        if (!mounted) return;
+        final ok = await confirm(
+          context,
+          title: 'Restore this backup?',
+          body: 'The backup from ${_when(context, plan.at!)} has ${plan.entries} entries and ${plan.photos} photos. '
+              'It replaces everything in your diary now${store.entries.isEmpty ? '' : ' (${store.entries.length} entries)'}.',
+          action: 'Restore',
+        );
+        if (!ok) {
+          if (!st.enabled) await Backup.turnOff();
+          return;
+        }
+        setState(() => _doing = 'Restoring…');
+        await plan.apply(store);
+        await Backup.enable();
+        _say('Restored ${plan.entries} entries');
+      });
+
+  Future<void> _saveLocal() => _run('Saving…', () async {
+        await DiaryScope.read(context).flush();
+        await Backup.saveLocal();
+        _say('Saved on this phone');
+      });
+
+  Future<void> _restoreLocal() => _run('Opening…', () async {
+        final store = DiaryScope.read(context);
+        final plan = await Backup.openLocal();
         if (plan == null || !mounted) return;
         final ok = await confirm(
           context,
           title: 'Restore this backup?',
-          body: '“${plan.name}” has ${plan.entries} entries and ${plan.photos} photos. '
-              'It replaces everything in your diary now${store.entries.isEmpty ? '' : ' (${store.entries.length} entries)'}.',
+          body: '“${plan.name ?? 'The backup'}” has ${_n(plan.entries, 'entry', 'entries')} and ${_n(plan.photos, 'photo')}. '
+              'It replaces everything in your diary now${store.entries.isEmpty ? '' : ' (${_n(store.entries.length, 'entry', 'entries')})'}.',
           action: 'Restore',
         );
         if (!ok) return;
+        setState(() => _doing = 'Restoring…');
         await plan.apply(store);
-        _say('Restored ${plan.entries} entries');
+        _say('Restored ${_n(plan.entries, 'entry', 'entries')}');
       });
 
   Future<void> _birthday() async {
@@ -90,20 +219,9 @@ class _SettingsPageState extends State<SettingsPage> {
     store.putPerson(you);
   }
 
-  static String _ago(DateTime t) {
-    final d = DateTime.now().difference(t);
-    if (d.inMinutes < 1) return 'just now';
-    if (d.inMinutes < 60) return '${d.inMinutes} min ago';
-    if (d.inHours < 24) return '${d.inHours} h ago';
-    return '${d.inDays} days ago';
-  }
-
   @override
   Widget build(BuildContext context) {
     final store = DiaryScope.of(context);
-    final uri = Backup.uri(store);
-    final at = Backup.lastAt(store);
-    final error = Backup.lastError(store);
     final photos = store.entries.fold<int>(0, (a, e) => a + e.photos.length);
     return Scaffold(
       body: SafeArea(
@@ -128,68 +246,50 @@ class _SettingsPageState extends State<SettingsPage> {
                 children: [
                   Text('BACKUP', style: Txt.caps(color: Tone.faint, size: 12)),
                   const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(color: Tone.card, borderRadius: BorderRadius.circular(18)),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(uri == null ? FluentIcons.cloud_off_24_regular : FluentIcons.cloud_checkmark_24_regular,
-                                color: uri == null ? Tone.sub : Tone.amber),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(uri == null ? 'Not backed up yet' : 'Backing up to “${Backup.name(store) ?? Backup.fileName}”',
-                                  style: Txt.sans(15, weight: FontWeight.w600)),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          uri == null
-                              ? 'Keep a copy of everything, words and photos, in one file on Google Drive. '
-                                  'Choose Drive in the picker that opens. After that it updates by itself.'
-                              : error != null
-                                  ? 'The last backup didn’t work: $error'
-                                  : at == null
-                                      ? 'Waiting for the first backup.'
-                                      : 'Last backed up ${_ago(at)}. Updates a little after you write, and when you leave the app.',
-                          style: Txt.sans(13, color: error != null ? const Color(0xFFF2766B) : Tone.sub, height: 1.5),
-                        ),
-                        const SizedBox(height: 14),
-                        if (uri == null)
-                          BigButton(label: 'Back up to Google Drive', icon: FluentIcons.cloud_arrow_up_20_regular, onTap: _busy ? null : _choose)
-                        else
-                          Row(
-                            children: [
-                              Expanded(child: BigButton(label: 'Back up now', onTap: _busy ? null : _now)),
-                              const SizedBox(width: 10),
-                              Expanded(child: BigButton(label: 'Change file', primary: false, onTap: _busy ? null : _choose)),
-                            ],
-                          ),
-                        if (uri != null)
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: TextButton(
-                              onPressed: () => Backup.stop(store),
-                              child: Text('Stop backing up', style: Txt.sans(14, color: Tone.sub, weight: FontWeight.w500)),
-                            ),
-                          ),
-                      ],
+                  ValueListenableBuilder(
+                    valueListenable: Backup.status,
+                    builder: (context, st, _) => _BackupCard(
+                      status: st,
+                      busy: _busy,
+                      doing: _doing,
+                      onConnect: _connect,
+                      onBackUp: _now,
+                      onFrequency: _frequency,
+                      onCellular: (v) => Backup.configure(cellular: v),
+                      onTurnOff: _turnOff,
                     ),
                   ),
                   const SizedBox(height: 10),
+                  ValueListenableBuilder(
+                    valueListenable: Backup.status,
+                    builder: (context, st, _) => _LocalCard(
+                      status: st,
+                      busy: _busy,
+                      onOn: Backup.setLocal,
+                      onSave: _saveLocal,
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  Text('RESTORE', style: Txt.caps(color: Tone.faint, size: 12)),
+                  const SizedBox(height: 8),
                   _Row(
-                    icon: FluentIcons.arrow_download_24_regular,
-                    title: 'Restore from a backup',
-                    sub: 'Open a backup file (from Drive or anywhere) and replace this diary with it.',
-                    onTap: _busy ? null : _restore,
+                    icon: FluentIcons.cloud_arrow_down_24_regular,
+                    title: 'Restore from Google Drive',
+                    sub: 'Bring back the diary backed up to your Google account. It replaces this diary.',
+                    onTap: _busy ? null : _restoreDrive,
+                  ),
+                  const SizedBox(height: 10),
+                  _Row(
+                    icon: FluentIcons.phone_arrow_right_24_regular,
+                    title: 'Restore from this phone',
+                    sub: 'Pick a backup file, like the one in Documents/AMN. It replaces this diary.',
+                    onTap: _busy ? null : _restoreLocal,
                   ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
                     child: Text(
-                      'Your words are also part of your phone’s own Google backup, so they come back when you set up a new phone.',
+                      'Your words are also part of your phone’s own Google backup, so they come back when you set up a new phone. '
+                      'Photos come back from either backup.',
                       style: Txt.sans(12, color: Tone.faint, height: 1.5),
                     ),
                   ),
@@ -207,7 +307,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   const SizedBox(height: 8),
                   Text(
                     '${store.entries.length} entries · ${store.people.length - 1} people · $photos photos\n'
-                    'Kept only on this phone, in AMN’s private storage, and in the backup file if you choose one.',
+                    'Kept in AMN’s private storage, in Documents/AMN, and in your Google Drive if you back up.',
                     style: Txt.sans(13, color: Tone.sub, height: 1.6),
                   ),
                 ],
@@ -257,4 +357,320 @@ class _Row extends StatelessWidget {
           ),
         ),
       );
+}
+
+String _n(int n, String one, [String? many]) => '$n ${n == 1 ? one : many ?? '${one}s'}';
+
+/// "today at 14:02", "yesterday at 9:15 am", "3 Dec", "3 Dec 2025".
+String _when(BuildContext context, DateTime t) {
+  final now = DateTime.now();
+  final days = DateTime(now.year, now.month, now.day).difference(DateTime(t.year, t.month, t.day)).inDays;
+  final at = clock(context, t.hour * 60 + t.minute);
+  if (days == 0) return now.difference(t).inMinutes < 1 ? 'just now' : 'today at $at';
+  if (days == 1) return 'yesterday at $at';
+  final date = '${t.day} ${monthName(t.month).substring(0, 3)}';
+  return t.year == now.year ? date : '$date ${t.year}';
+}
+
+String _bytes(int b) {
+  if (b < 1024) return '$b B';
+  if (b < 1024 * 1024) return '${(b / 1024).round()} KB';
+  if (b < 1024 * 1024 * 1024) return '${(b / (1024 * 1024)).toStringAsFixed(1)} MB';
+  return '${(b / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
+}
+
+enum _Choice { restore, keep }
+
+/// "Backup found": restore it, or keep the diary on this phone (whose next
+/// backup replaces it). Null if dismissed.
+Future<_Choice?> _found(BuildContext context, RestorePlan plan, String account, int local) => showModalBottomSheet<_Choice>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (context) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SheetHandle(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Backup found', style: Txt.serif(24, height: 1.25)),
+                const SizedBox(height: 4),
+                Text(account, style: Txt.sans(14, color: Tone.sub, height: 1.5)),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+            child: Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(color: Tone.raised, borderRadius: BorderRadius.circular(18)),
+              child: Row(
+                children: [
+                  const Icon(FluentIcons.cloud_checkmark_24_regular, color: Tone.amber),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Backed up ${_when(context, plan.at!)}', style: Txt.sans(15, weight: FontWeight.w600)),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${_n(plan.entries, 'entry', 'entries')} · ${_n(plan.photos, 'photo')} · ${_bytes(plan.size ?? 0)}',
+                          style: Txt.sans(13, color: Tone.sub, height: 1.45),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+            child: Text(
+              local == 0
+                  ? 'Restore it to bring your diary back. If you don’t, your next backup replaces it.'
+                  : 'Restoring replaces the ${_n(local, 'entry', 'entries')} on this phone. '
+                      'Keeping this phone’s diary replaces the backup in Drive instead.',
+              style: Txt.sans(13, color: Tone.sub, height: 1.5),
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(20, 18, 20, 16 + MediaQuery.viewPaddingOf(context).bottom),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                BigButton(label: 'Restore', onTap: () => Navigator.pop(context, _Choice.restore)),
+                const SizedBox(height: 10),
+                BigButton(
+                  label: local == 0 ? 'Don’t restore' : 'Keep this phone’s diary',
+                  primary: false,
+                  onTap: () => Navigator.pop(context, _Choice.keep),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
+/// The Google Drive backup: signing in, where it's at, and how it runs.
+class _BackupCard extends StatelessWidget {
+  const _BackupCard({
+    required this.status,
+    required this.busy,
+    required this.doing,
+    required this.onConnect,
+    required this.onBackUp,
+    required this.onFrequency,
+    required this.onCellular,
+    required this.onTurnOff,
+  });
+
+  final BackupStatus status;
+  final bool busy;
+  final String? doing;
+  final VoidCallback onConnect;
+  final VoidCallback onBackUp;
+  final VoidCallback onFrequency;
+  final ValueChanged<bool> onCellular;
+  final VoidCallback onTurnOff;
+
+  static const _red = Color(0xFFF2766B);
+
+  @override
+  Widget build(BuildContext context) {
+    final st = status;
+    final on = st.enabled && st.account != null;
+    final working = busy || st.running;
+    final icon = !on
+        ? FluentIcons.cloud_off_24_regular
+        : working
+            ? FluentIcons.cloud_sync_24_regular
+            : st.error != null
+                ? FluentIcons.cloud_dismiss_24_regular
+                : FluentIcons.cloud_checkmark_24_regular;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: Tone.card, borderRadius: BorderRadius.circular(18)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(icon, color: !on ? Tone.sub : st.error != null && !working ? _red : Tone.amber),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(on ? 'Google Drive' : 'Not backed up', style: Txt.sans(15, weight: FontWeight.w600)),
+                    if (on) Text(st.account!, style: Txt.sans(13, color: Tone.sub)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (working)
+            ValueListenableBuilder(
+              valueListenable: Backup.progress,
+              builder: (context, p, _) {
+                final photos = p != null && p.$2 > 0 && p.$1 < p.$2;
+                final what = doing ?? 'Backing up…';
+                return Row(
+                  children: [
+                    const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        photos ? '$what Photo ${p.$1 + 1} of ${p.$2}' : what,
+                        style: Txt.sans(13, color: Tone.sub, height: 1.5),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            )
+          else
+            Text(
+              !on
+                  ? 'Back up your words and photos to your Google account, the way WhatsApp does. '
+                      'They go to a private folder in your Drive that only AMN can open, and stay up to date by themselves.'
+                  : st.error != null
+                      ? 'The last backup didn’t work: ${st.error}'
+                      : st.lastAt == null
+                          ? 'Waiting for the first backup.'
+                          : 'Last backup ${_when(context, st.lastAt!)}${st.size == null ? '' : ' · ${_bytes(st.size!)}'}',
+              style: Txt.sans(13, color: on && st.error != null ? _red : Tone.sub, height: 1.5),
+            ),
+          const SizedBox(height: 14),
+          if (!on)
+            BigButton(label: 'Back up to Google Drive', icon: FluentIcons.cloud_arrow_up_20_regular, onTap: busy ? null : onConnect)
+          else if (st.needsSignIn)
+            BigButton(label: 'Sign in again', onTap: working ? null : onConnect)
+          else
+            BigButton(label: 'Back up', icon: FluentIcons.cloud_arrow_up_20_regular, onTap: working ? null : onBackUp),
+          if (on) ...[
+            const SizedBox(height: 8),
+            _Setting(title: 'Back up', value: st.frequency.label, onTap: busy ? null : onFrequency),
+            _Setting(
+              title: 'Use mobile data',
+              value: st.cellular ? 'Backups can use mobile data' : 'Backups wait for Wi-Fi',
+              trailing: Switch(
+                value: st.cellular,
+                activeTrackColor: Tone.amber,
+                onChanged: busy ? null : onCellular,
+              ),
+              onTap: busy ? null : () => onCellular(!st.cellular),
+            ),
+            _Setting(title: 'Google account', value: '${st.account} · Change', onTap: working ? null : onConnect),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(0, 44)),
+                onPressed: working ? null : onTurnOff,
+                child: Text('Turn off backup', style: Txt.sans(14, color: Tone.sub, weight: FontWeight.w500)),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// A setting inside the backup card: a title, its value, and a way to change it.
+class _Setting extends StatelessWidget {
+  const _Setting({required this.title, required this.value, this.trailing, this.onTap});
+
+  final String title;
+  final String value;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: Txt.sans(15, weight: FontWeight.w500)),
+                    const SizedBox(height: 2),
+                    Text(value, style: Txt.sans(13, color: Tone.sub, height: 1.4)),
+                  ],
+                ),
+              ),
+              trailing ?? const Icon(FluentIcons.chevron_right_20_regular, color: Tone.faint),
+            ],
+          ),
+        ),
+      );
+}
+
+/// The copy on the phone, outside AMN: on or off, and where it's at.
+class _LocalCard extends StatelessWidget {
+  const _LocalCard({required this.status, required this.busy, required this.onOn, required this.onSave});
+
+  final BackupStatus status;
+  final bool busy;
+  final ValueChanged<bool> onOn;
+  final VoidCallback onSave;
+
+  @override
+  Widget build(BuildContext context) {
+    final st = status;
+    final error = st.localOn && st.localError != null;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: Tone.card, borderRadius: BorderRadius.circular(18)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(FluentIcons.phone_24_regular, color: !st.localOn ? Tone.sub : error ? _BackupCard._red : Tone.amber),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Copy on this phone', style: Txt.sans(15, weight: FontWeight.w600)),
+                    Text(st.localWhere ?? 'Documents/AMN', style: Txt.sans(13, color: Tone.sub)),
+                  ],
+                ),
+              ),
+              Switch(value: st.localOn, activeTrackColor: Tone.amber, onChanged: busy ? null : onOn),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            !st.localOn
+                ? 'Off. Turn it on to keep a copy of your words and photos on this phone that stays even if AMN is uninstalled.'
+                : error
+                    ? 'The last copy didn’t work: ${st.localError}'
+                    : st.localAt == null
+                        ? 'Saved by itself a little after you write. It stays even if AMN is uninstalled.'
+                        : 'Saved ${_when(context, st.localAt!)}${st.localSize == null ? '' : ' · ${_bytes(st.localSize!)}'}. '
+                            'It stays even if AMN is uninstalled.',
+            style: Txt.sans(13, color: error ? _BackupCard._red : Tone.sub, height: 1.5),
+          ),
+          if (st.localOn) ...[
+            const SizedBox(height: 14),
+            BigButton(label: 'Save now', primary: false, onTap: busy ? null : onSave),
+          ],
+        ],
+      ),
+    );
+  }
 }

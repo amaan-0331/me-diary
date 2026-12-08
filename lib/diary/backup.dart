@@ -1,160 +1,263 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:isolate';
-
-import 'package:archive/archive_io.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import 'store.dart';
 
-/// Keeps a copy of the diary, words and photos, in one zip file that you
-/// choose with Android's own file picker: pick Google Drive there and the
-/// copy lives in your Drive. Once chosen, it's updated by itself a little
-/// after you write and whenever you leave the app.
+/// How often the Drive backup runs by itself.
+enum BackupFrequency {
+  write('After I write'),
+  daily('Daily'),
+  weekly('Weekly'),
+  monthly('Monthly'),
+  manual('Only when I tap “Back up”');
+
+  const BackupFrequency(this.label);
+
+  final String label;
+}
+
+/// Where the Drive backup is at, as Android keeps it (DriveBackup.kt).
+class BackupStatus {
+  const BackupStatus({
+    this.enabled = false,
+    this.account,
+    this.lastAt,
+    this.size,
+    this.error,
+    this.frequency = BackupFrequency.write,
+    this.cellular = false,
+    this.running = false,
+    this.needsSignIn = false,
+    this.localOn = true,
+    this.localWhere,
+    this.localAt,
+    this.localSize,
+    this.localError,
+  });
+
+  factory BackupStatus.from(Map<String, Object?> m) => BackupStatus(
+        enabled: m['enabled'] == true,
+        account: m['account'] as String?,
+        lastAt: switch (m['lastAt']) { final int ms => DateTime.fromMillisecondsSinceEpoch(ms), _ => null },
+        size: m['size'] as int?,
+        error: m['error'] as String?,
+        frequency: BackupFrequency.values.asNameMap()[m['frequency']] ?? BackupFrequency.write,
+        cellular: m['cellular'] == true,
+        running: m['running'] == true,
+        needsSignIn: m['signIn'] == true,
+        localOn: m['localOn'] != false,
+        localWhere: m['localWhere'] as String?,
+        localAt: switch (m['localAt']) { final int ms => DateTime.fromMillisecondsSinceEpoch(ms), _ => null },
+        localSize: m['localSize'] as int?,
+        localError: m['localError'] as String?,
+      );
+
+  /// Backing up (after signing in and choosing what to do with a backup already in Drive).
+  final bool enabled;
+
+  /// The Google account the backup goes to.
+  final String? account;
+  final DateTime? lastAt;
+
+  /// Bytes the backup takes up in Drive.
+  final int? size;
+
+  /// Why the last backup didn't work; cleared by the next one that does.
+  final String? error;
+  final BackupFrequency frequency;
+
+  /// May use mobile data; otherwise backups wait for Wi-Fi.
+  final bool cellular;
+  final bool running;
+
+  /// Google wants you to sign in again before backups can go on.
+  final bool needsSignIn;
+
+  /// The copy on the phone (LocalBackup.kt): on unless turned off.
+  final bool localOn;
+
+  /// Where it is, like "Documents/AMN/AMN diary backup.zip".
+  final String? localWhere;
+  final DateTime? localAt;
+  final int? localSize;
+  final String? localError;
+}
+
+/// The diary's Google Drive backup, the way WhatsApp does it: sign in to
+/// Google once, and AMN keeps a copy of everything, words and photos, in
+/// Drive's hidden app folder (only AMN can see it). Android does the work
+/// (DriveBackup.kt), in the background through WorkManager, so it runs
+/// even when AMN is closed: after you write, or daily, weekly or monthly.
+///
+/// Each photo is uploaded once, so a backup after writing sends little
+/// more than the words.
+///
+/// There's also a copy on the phone itself (LocalBackup.kt): one zip in
+/// Documents/AMN, outside AMN's own storage, so it stays when AMN is
+/// uninstalled. It's on unless turned off, and saved a little after you write.
 ///
 /// (Android's own backup to your Google account also carries the words,
 /// but not the photos; see data_extraction_rules.xml.)
 abstract final class Backup {
   static const _channel = MethodChannel('amn/backup');
-  static const fileName = 'AMN diary backup.zip';
 
-  static String? uri(DiaryStore s) => s.settings['backupUri'] as String?;
-  static String? name(DiaryStore s) => s.settings['backupName'] as String?;
-  static DateTime? lastAt(DiaryStore s) {
-    final ms = s.settings['backupAt'] as int?;
-    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
-  }
+  static final status = ValueNotifier(const BackupStatus());
 
-  static String? lastError(DiaryStore s) => s.settings['backupError'] as String?;
+  /// (done, total) while photos go up or come down.
+  static final progress = ValueNotifier<(int, int)?>(null);
 
-  /// Changed since the last backup.
-  static bool pending(DiaryStore s) {
-    final change = s.settings['lastChange'] as int? ?? 0;
-    final at = s.settings['backupAt'] as int? ?? 0;
-    return uri(s) != null && change > at;
-  }
+  static var _listening = false;
 
-  /// Asks where to keep the backup, then makes the first one.
-  static Future<bool> choose(DiaryStore s) async {
-    final picked = await _channel.invokeMapMethod<String, Object?>('create', {'name': fileName});
-    if (picked == null) return false;
-    s
-      ..setSetting('backupUri', picked['uri'])
-      ..setSetting('backupName', picked['name'] ?? fileName);
-    return backUp(s);
-  }
-
-  static void stop(DiaryStore s) {
-    for (final k in ['backupUri', 'backupName', 'backupAt', 'backupError']) {
-      s.setSetting(k, null);
+  static Future<void> refresh() async {
+    if (!_listening) {
+      _listening = true;
+      _channel.setMethodCallHandler(_handle);
     }
-  }
-
-  static Future<bool>? _running;
-
-  /// Writes the backup now. False (and [lastError] set) if it couldn't.
-  static Future<bool> backUp(DiaryStore s) => _running ??= _backUp(s).whenComplete(() => _running = null);
-
-  static Future<bool> _backUp(DiaryStore s) async {
-    final target = uri(s);
-    if (target == null) return false;
     try {
-      await s.flush();
-      final started = DateTime.now().millisecondsSinceEpoch;
-      final zip = '${Directory.systemTemp.path}/diary-backup.zip';
-      final dir = s.dir.path;
-      await Isolate.run(() => _zip(dir, zip));
-      await _channel.invokeMethod<void>('write', {'uri': target, 'path': zip});
-      File(zip).deleteSync();
-      s
-        ..setSetting('backupAt', started)
-        ..setSetting('backupError', null);
-      return true;
-    } on PlatformException catch (e) {
-      s.setSetting('backupError', e.message ?? e.code);
-    } catch (e) {
-      s.setSetting('backupError', '$e');
+      final m = await _channel.invokeMapMethod<String, Object?>('status');
+      if (m != null) status.value = BackupStatus.from(m);
+    } on MissingPluginException {
+      // Tests, and anywhere but Android.
     }
-    return false;
   }
 
-  static Future<void> _zip(String dir, String out) async {
-    final enc = ZipFileEncoder()..create(out);
-    await enc.addFile(File('$dir/diary.json'), 'diary.json');
-    final photos = Directory('$dir/photos');
-    if (photos.existsSync()) {
-      for (final f in photos.listSync().whereType<File>()) {
-        // Photos are already compressed; storing them is faster.
-        await enc.addFile(f, 'photos/${f.uri.pathSegments.last}', 0);
-      }
+  static Future<Object?> _handle(MethodCall call) async {
+    switch (call.method) {
+      case 'changed':
+        await refresh();
+      case 'progress':
+        final l = call.arguments as List;
+        progress.value = (l[0] as int, l[1] as int);
     }
-    await enc.close();
+    return null;
   }
 
-  /// Picks a backup file and reads it. Null if none was picked; throws
-  /// [FormatException] if it isn't a diary backup.
-  static Future<RestorePlan?> open() async {
-    final picked = await _channel.invokeMapMethod<String, Object?>('open');
-    if (picked == null) return null;
-    final tmp = '${Directory.systemTemp.path}/diary-restore.zip';
-    await _channel.invokeMethod<void>('read', {'uri': picked['uri'], 'path': tmp});
-    return RestorePlan.read(tmp, picked['name'] as String? ?? 'backup');
+  /// Google's account picker, then its "Allow AMN" screen. The account, or
+  /// null if you backed out. Doesn't start backing up yet: see [enable].
+  static Future<String?> connect() async {
+    await refresh();
+    return _channel.invokeMethod<String>('connect');
+  }
+
+  static Future<void> enable() => _channel.invokeMethod('enable');
+
+  static Future<void> configure({BackupFrequency? frequency, bool? cellular}) =>
+      _channel.invokeMethod('configure', {'frequency': frequency?.name, 'cellular': cellular});
+
+  /// Stops backing up and signs out. What's in Drive stays there.
+  static Future<void> turnOff() => _channel.invokeMethod('turnOff');
+
+  /// Backs up now, on any connection. Throws [PlatformException] if it can't.
+  static Future<void> backUp() async {
+    progress.value = null;
+    try {
+      await _channel.invokeMethod('backUp');
+    } finally {
+      progress.value = null;
+    }
+  }
+
+  /// After writing: the copy on the phone, and a Drive backup once the
+  /// network allows (if that's the setting).
+  static Future<void> soon() => _channel.invokeMethod('soon');
+
+  /// Changed since the last Drive backup or copy on the phone.
+  static bool pending(DiaryStore s) {
+    final st = status.value;
+    final change = s.settings['lastChange'] as int? ?? 0;
+    bool since(DateTime? t) => change > (t?.millisecondsSinceEpoch ?? 0);
+    return (st.enabled && since(st.lastAt)) || (st.localOn && since(st.localAt));
+  }
+
+  static Future<void> setLocal(bool on) => _channel.invokeMethod('localOn', {'on': on});
+
+  /// Saves the copy on the phone now. Throws [PlatformException] if it can't.
+  static Future<void> saveLocal() => _channel.invokeMethod('saveLocal');
+
+  /// Android's file picker, opened at Documents/AMN. The backup picked there,
+  /// opened and checked, or null if none was picked. Once restored, that file
+  /// is the copy kept up to date.
+  static Future<RestorePlan?> openLocal() async {
+    final m = await _channel.invokeMapMethod<String, Object?>('openLocal');
+    if (m == null) return null;
+    final file = File(m['path'] as String);
+    final json = jsonDecode(await file.readAsString());
+    file.deleteSync();
+    if (json is! Map<String, Object?> || json['entries'] is! List) throw const FormatException('That file isn’t a diary backup.');
+    return RestorePlan._(
+      json,
+      (staging) => _channel.invokeMethod('stageLocal', {'zip': m['zip'], 'path': staging}),
+      photos: m['photos'] as int,
+      name: m['name'] as String?,
+      after: () => _channel.invokeMethod('adoptLocal', {'uri': m['uri'], 'name': m['name']}),
+    );
+  }
+
+  /// The newest backup in Drive, opened and checked, or null if there's none.
+  static Future<RestorePlan?> find() async {
+    final m = await _channel.invokeMapMethod<String, Object?>('find');
+    if (m == null) return null;
+    final file = File(m['path'] as String);
+    final json = jsonDecode(await file.readAsString());
+    file.deleteSync();
+    if (json is! Map<String, Object?> || json['entries'] is! List) throw const FormatException('The backup in Drive can’t be read.');
+    return RestorePlan._(
+      json,
+      (staging) async {
+        progress.value = null;
+        try {
+          await _channel.invokeMethod('downloadPhotos', {'path': staging});
+        } finally {
+          progress.value = null;
+        }
+      },
+      photos: m['photos'] as int,
+      at: DateTime.fromMillisecondsSinceEpoch(m['at'] as int),
+      size: m['size'] as int,
+    );
   }
 }
 
 /// A backup, opened and checked, ready to replace the diary.
 class RestorePlan {
-  RestorePlan._(this.zip, this.name, this.json, this.entries, this.photos);
+  RestorePlan._(this.json, this._stage, {required this.photos, this.at, this.size, this.name, this._after});
 
-  final String zip;
-  final String name;
+  /// From Drive: when it was made, and its size there.
+  final DateTime? at;
+  final int? size;
+
+  /// From the phone: the file's name.
+  final String? name;
+  final Future<void> Function()? _after;
+
   final Map<String, Object?> json;
-  final int entries;
   final int photos;
+  final Future<void> Function(String staging) _stage;
 
-  static Future<RestorePlan> read(String zip, String name) async {
-    final (text, photos) = await Isolate.run(() {
-      final archive = ZipDecoder().decodeStream(InputFileStream(zip));
-      final json = archive.findFile('diary.json');
-      if (json == null) throw const FormatException('That file isn’t a diary backup.');
-      final text = utf8.decode(json.readBytes()!);
-      return (text, archive.files.where((f) => f.isFile && f.name.startsWith('photos/')).length);
-    });
-    final json = jsonDecode(text);
-    if (json is! Map<String, Object?> || json['entries'] is! List) throw const FormatException('That file isn’t a diary backup.');
-    return RestorePlan._(zip, name, json, (json['entries'] as List).length, photos);
-  }
+  int get entries => (json['entries'] as List).length;
 
   /// Replaces everything in the diary with this backup.
   Future<void> apply(DiaryStore s) async {
-    final dir = s.dir.path;
-    final zip = this.zip;
-    await Isolate.run(() {
-      final staging = Directory('$dir/photos.restore');
-      if (staging.existsSync()) staging.deleteSync(recursive: true);
-      staging.createSync(recursive: true);
-      final archive = ZipDecoder().decodeStream(InputFileStream(zip));
-      for (final f in archive.files) {
-        if (!f.isFile || !f.name.startsWith('photos/')) continue;
-        final name = f.name.substring(7);
-        if (name.isEmpty || name.contains('/') || name.contains('..')) continue;
-        File('${staging.path}/$name').writeAsBytesSync(f.readBytes()!);
-      }
-      final photos = Directory('$dir/photos');
-      if (photos.existsSync()) photos.deleteSync(recursive: true);
-      staging.renameSync(photos.path);
-    });
+    final staging = Directory('${s.dir.path}/photos.restore');
+    if (staging.existsSync()) staging.deleteSync(recursive: true);
+    staging.createSync(recursive: true);
+    await _stage(staging.path);
+    final photos = s.photosDir;
+    if (photos.existsSync()) photos.deleteSync(recursive: true);
+    staging.renameSync(photos.path);
     await s.replaceWith(json);
-    try {
-      File(zip).deleteSync();
-    } catch (_) {}
+    await _after?.call();
   }
 }
 
-/// While the diary is open: backs up a little while after a change, and
-/// straight away when you leave the app or the diary.
+/// While the diary is open: asks for a backup a little while after a
+/// change, and straight away when you leave the app or the diary. (Android
+/// saves the copy on the phone then, and backs up to Drive when the network
+/// allows if that's set to "After I write"; daily, weekly or monthly Drive
+/// backups are scheduled there.)
 class BackupWatcher extends StatefulWidget {
   const BackupWatcher({super.key, required this.child});
 
@@ -167,7 +270,13 @@ class BackupWatcher extends StatefulWidget {
 class _BackupWatcherState extends State<BackupWatcher> {
   DiaryStore? _store;
   Timer? _timer;
-  late final AppLifecycleListener _life = AppLifecycleListener(onHide: _now);
+  late final AppLifecycleListener _life = AppLifecycleListener(onHide: _now, onShow: Backup.refresh);
+
+  @override
+  void initState() {
+    super.initState();
+    Backup.refresh();
+  }
 
   @override
   void didChangeDependencies() {
@@ -190,7 +299,9 @@ class _BackupWatcherState extends State<BackupWatcher> {
   void _now() {
     _timer?.cancel();
     final s = _store;
-    if (s != null && Backup.pending(s)) Backup.backUp(s);
+    if (s == null || !Backup.pending(s)) return;
+    // The words have to be on disk before Android copies them.
+    s.flush().then((_) => Backup.soon());
   }
 
   @override

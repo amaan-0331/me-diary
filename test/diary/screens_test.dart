@@ -4,6 +4,7 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:amn/diary/backup.dart';
 import 'package:amn/diary/diary_shell.dart';
 import 'package:amn/diary/entry_page.dart';
 import 'package:amn/diary/lines/add_connection_page.dart';
@@ -175,6 +176,45 @@ void main() {
     await open(t, SettingsPage.route());
     expect(find.text('Back up to Google Drive'), findsOneWidget);
     await _shot(t, '11-settings');
+
+    // Backing up to Drive, as Android reports it.
+    final channel = const MethodChannel('amn/backup');
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async => switch (call.method) {
+          'status' => {
+              'enabled': true,
+              'account': 'someone@gmail.com',
+              'lastAt': DateTime.now().subtract(const Duration(hours: 2)).millisecondsSinceEpoch,
+              'size': 13 * 1024 * 1024,
+              'frequency': 'daily',
+              'cellular': false,
+              'localOn': true,
+              'localWhere': 'Documents/AMN/AMN diary backup.zip',
+              'localAt': DateTime.now().subtract(const Duration(minutes: 5)).millisecondsSinceEpoch,
+              'localSize': 12 * 1024 * 1024,
+            },
+          _ => null,
+        });
+    await t.runAsync(Backup.refresh);
+    await t.pump();
+    expect(find.text('someone@gmail.com'), findsOneWidget);
+    expect(find.textContaining('Last backup today at'), findsOneWidget);
+    expect(find.text('Daily'), findsOneWidget);
+    expect(find.text('Backups wait for Wi-Fi'), findsOneWidget);
+    expect(find.text('Documents/AMN/AMN diary backup.zip'), findsOneWidget);
+    expect(find.textContaining('It stays even if AMN is uninstalled'), findsOneWidget);
+    await _shot(t, '11b-settings-drive');
+    await t.tap(find.text('Daily'));
+    await t.pump(const Duration(milliseconds: 600));
+    expect(find.text('After I write'), findsOneWidget);
+    await _shot(t, '11c-backup-frequency');
+    nav.currentState!.pop();
+    await t.pump(const Duration(milliseconds: 600));
+    await t.drag(find.byType(ListView), const Offset(0, -700));
+    await t.pump(const Duration(milliseconds: 600));
+    expect(find.text('Restore from this phone'), findsOneWidget);
+    await _shot(t, '11d-settings-restore');
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+    Backup.status.value = const BackupStatus();
     nav.currentState!.pop();
     await t.pump(const Duration(milliseconds: 600));
   });

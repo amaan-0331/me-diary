@@ -157,10 +157,8 @@ class DiaryStore extends ChangeNotifier {
     _entries.clear();
     _people.clear();
     _connections.clear();
-    settings.removeWhere((k, _) => !k.startsWith('backup'));
-    final keep = Map.of(settings);
+    settings.clear();
     _read(json);
-    settings.addAll(keep);
     if (!_people.any((p) => p.isYou)) {
       _people.insert(0, Person(id: 'you', name: 'You', color: youColor, group: PersonGroup.you));
     }
