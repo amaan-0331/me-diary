@@ -115,15 +115,16 @@ class TodayPage extends StatelessWidget {
           child: Semantics(
             button: true,
             label: 'Write a new entry',
-            child: Material(
-              color: Tone.amber,
-              shape: const CircleBorder(),
-              elevation: 8,
-              shadowColor: Colors.black,
-              child: InkWell(
-                customBorder: const CircleBorder(),
-                onTap: () => write(WriteStart.text),
-                child: const SizedBox(width: 56, height: 56, child: Icon(FluentIcons.add_24_regular, color: Tone.onAmber)),
+            child: DecoratedBox(
+              decoration: const BoxDecoration(shape: BoxShape.circle, boxShadow: Lift.button),
+              child: Material(
+                color: Tone.amber,
+                shape: const CircleBorder(),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () => write(WriteStart.text),
+                  child: const SizedBox(width: 56, height: 56, child: Icon(FluentIcons.add_24_regular, color: Tone.onAmber)),
+                ),
               ),
             ),
           ),

@@ -25,6 +25,20 @@ abstract final class Tone {
   static const warmEdge = Color(0xFF3A3127);
 }
 
+/// Soft shadows for the few things that float. Drawn as blurred box shadows
+/// rather than Material elevation: elevation shadows are made for opaque,
+/// light surfaces and turn into a hard dark rim on this page.
+abstract final class Lift {
+  /// The write button.
+  static const button = [BoxShadow(color: Color(0x73000000), blurRadius: 24, offset: Offset(0, 8))];
+
+  /// Cards over the lines, like the memory caption.
+  static const card = [BoxShadow(color: Color(0x73000000), blurRadius: 30, offset: Offset(0, 10))];
+
+  /// The top edge of a sheet over the live preview.
+  static const sheet = [BoxShadow(color: Color(0x59000000), blurRadius: 24, offset: Offset(0, -6))];
+}
+
 abstract final class Txt {
   /// Literata: what you wrote, and the big headings.
   static TextStyle serif(double size, {Color color = Tone.text, double height = 1.5, FontWeight weight = FontWeight.w400, FontStyle? style}) =>
@@ -75,10 +89,16 @@ ThemeData diaryTheme() {
       modalBarrierColor: Color(0xB808090C),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
       showDragHandle: false,
+      // The dimmed page behind already sets a sheet apart; no shadow.
+      elevation: 0,
+      modalElevation: 0,
+      shadowColor: Colors.transparent,
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: Tone.card,
       surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      shadowColor: Colors.transparent,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       titleTextStyle: Txt.serif(22),
       contentTextStyle: Txt.sans(15, color: Tone.sub, height: 1.5),
@@ -88,11 +108,14 @@ ThemeData diaryTheme() {
       contentTextStyle: Txt.sans(14),
       actionTextColor: Tone.amber,
       behavior: SnackBarBehavior.floating,
+      elevation: 0,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
     ),
     popupMenuTheme: PopupMenuThemeData(
       color: Tone.raised,
       surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      shadowColor: Colors.transparent,
       textStyle: Txt.sans(15),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
     ),

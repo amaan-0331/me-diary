@@ -350,35 +350,36 @@ class _Caption extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = person?.color ?? Tone.amber;
-    return Material(
-      color: const Color(0xF01C1E27),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Tone.edge)),
-      elevation: 8,
-      shadowColor: Colors.black54,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: () => Navigator.push(context, EntryPage.route(memory.entryId)),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Dot(color),
-                  const SizedBox(width: 8),
-                  Text(person?.name ?? '', style: Txt.sans(12, color: color, weight: FontWeight.w600)),
-                  Text(' · ${memory.when}', style: Txt.sans(12, color: Tone.sub)),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text(
-                memory.text.isEmpty ? 'A photo' : memory.text,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-                style: Txt.serif(15),
-              ),
-            ],
+    return DecoratedBox(
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), boxShadow: Lift.card),
+      child: Material(
+        color: Tone.card,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Tone.edge)),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => Navigator.push(context, EntryPage.route(memory.entryId)),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Dot(color),
+                    const SizedBox(width: 8),
+                    Text(person?.name ?? '', style: Txt.sans(12, color: color, weight: FontWeight.w600)),
+                    Text(' · ${memory.when}', style: Txt.sans(12, color: Tone.sub)),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  memory.text.isEmpty ? 'A photo' : memory.text,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: Txt.serif(15),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -539,7 +540,7 @@ class SheetScaffold extends StatelessWidget {
                   decoration: const BoxDecoration(
                     color: Tone.card,
                     borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-                    boxShadow: [BoxShadow(color: Color(0x73000000), blurRadius: 32, offset: Offset(0, -12))],
+                    boxShadow: Lift.sheet,
                   ),
                   child: Column(children: [const SheetHandle(), Expanded(child: child)]),
                 ),
