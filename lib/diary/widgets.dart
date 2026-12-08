@@ -368,9 +368,18 @@ class EntryTile extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: 6),
             child: Row(
               children: [
-                Expanded(child: Text(entryWhen(context, entry), style: Txt.sans(13, color: Tone.sub))),
-                if (entry.feeling != null) ConstrainedBox(constraints: const BoxConstraints(maxWidth: 200), child: FeelingLabel(entry.feeling!)),
-                if (showWeather && entry.weather != null) Text('  ${entry.weather!.label()}', style: Txt.sans(13, color: Tone.sub)),
+                // The time stays whole; the feeling gives way first.
+                Text(entryWhen(context, entry), maxLines: 1, style: Txt.sans(13, color: Tone.sub)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      if (entry.feeling != null) Flexible(child: FeelingLabel(entry.feeling!)),
+                      if (showWeather && entry.weather != null) Text('  ${entry.weather!.label()}', maxLines: 1, style: Txt.sans(13, color: Tone.sub)),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),

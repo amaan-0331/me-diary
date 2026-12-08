@@ -126,6 +126,8 @@ void main() {
     expect(m.lane(m.start), closeTo(0, .05), reason: 'out of you and Yusuf');
     final i = l('Idris');
     expect(i.lane(i.start), closeTo(x('Mum', i.start), .05));
+    // A few months on, a baby already has a line (and a name) of its own.
+    expect(m.lane(m.start + .25) - x('You', m.start + .25), greaterThan(.3));
   });
 
   test('lanes close up when people leave', () {

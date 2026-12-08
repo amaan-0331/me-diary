@@ -165,7 +165,8 @@ class _EditPersonPageState extends State<EditPersonPage> {
   }
 
   Future<void> _connectionMenu(Person p, Connection c, Person other) async {
-    final pair = '${_nameOr(p)} & ${other.isYou ? 'you' : other.called}';
+    // You come second: "Zaiii & you", never "you & Zaiii".
+    final pair = p.isYou ? '${_nameOr(other)} & you' : '${_nameOr(p)} & ${other.isYou ? 'you' : _nameOr(other)}';
     final spans = c.kind != Kind.parent;
     final choice = await showModalBottomSheet<String>(
       context: context,

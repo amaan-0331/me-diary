@@ -444,6 +444,7 @@ class DiaryStore extends ChangeNotifier {
   /// siblings and children, whose line's own start says it.
   FuzzyDate? metYou(String id) {
     final me = you.id;
+    if (id == me) return null;
     FuzzyDate? first;
     for (final c in _connections) {
       if (c.kind == Kind.parent || c.kind == Kind.sibling) continue;

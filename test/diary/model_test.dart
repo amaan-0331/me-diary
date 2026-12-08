@@ -129,6 +129,7 @@ void main() {
     expect(s.metYou(id('Layla'))?.year, 2023, reason: 'the partner link, not her own start');
     expect(s.metYou(id('Mom')), isNull, reason: 'parents are there from their line');
     expect(s.metYou(id('Aisha')), isNull);
+    expect(s.metYou(s.you.id), isNull, reason: 'you didn’t meet yourself');
   });
 
   test('search finds words, people and places', () async {

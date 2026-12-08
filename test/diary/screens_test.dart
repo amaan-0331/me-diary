@@ -161,6 +161,12 @@ void main() {
     nav.currentState!.pop();
     await t.pump(const Duration(milliseconds: 600));
 
+    // Your own page is everything you've written, not entries tagged "you".
+    await open(t, PersonPage.route(store.you.id));
+    expect(find.text('${store.entries.length}'), findsOneWidget);
+    nav.currentState!.pop();
+    await t.pump(const Duration(milliseconds: 600));
+
     await open(t, PeoplePage.route());
     expect(find.text('FAMILY · 6'), findsOneWidget);
     await _shot(t, '08-people');
@@ -192,6 +198,7 @@ void main() {
 
     // A new sibling: one sheet makes them a child of both your parents.
     await open(t, AddConnectionPage.route(store.you.id));
+    expect(find.text('ALREADY FAMILY THROUGH OTHERS'), findsOneWidget, reason: 'grandparents aren’t "not yet connected"');
     await t.enterText(find.byType(TextField).first, 'Zain');
     await t.pump();
     await t.tap(find.text('Someone new: Zain'));
@@ -222,17 +229,20 @@ void main() {
 
     // Backing up to Drive, as Android reports it.
     final channel = const MethodChannel('amn/backup');
+    // Earlier today, even just after midnight.
+    final midnight = DateTime(now.year, now.month, now.day);
+    DateTime ago(Duration d) => now.subtract(d).isBefore(midnight) ? midnight : now.subtract(d);
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async => switch (call.method) {
           'status' => {
               'enabled': true,
               'account': 'someone@gmail.com',
-              'lastAt': DateTime.now().subtract(const Duration(hours: 2)).millisecondsSinceEpoch,
+              'lastAt': ago(const Duration(hours: 2)).millisecondsSinceEpoch,
               'size': 13 * 1024 * 1024,
               'frequency': 'daily',
               'cellular': false,
               'localOn': true,
               'localWhere': 'Documents/AMN/AMN diary backup.zip',
-              'localAt': DateTime.now().subtract(const Duration(minutes: 5)).millisecondsSinceEpoch,
+              'localAt': ago(const Duration(minutes: 5)).millisecondsSinceEpoch,
               'localSize': 12 * 1024 * 1024,
             },
           _ => null,
@@ -326,6 +336,16 @@ void main() {
     await t.pump();
     await t.pump(const Duration(milliseconds: 600));
     await _shot(t, '30-confirm');
+    await close();
+    await close();
+
+    // From your own page, the connection reads "Layla & you".
+    await open(t, EditPersonPage.route(store.you.id));
+    await t.scrollUntilVisible(find.text('Partner of Layla'), 200, scrollable: find.ancestor(of: find.text('Line colour'), matching: find.byType(Scrollable)).first);
+    await t.tap(find.text('Partner of Layla'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 600));
+    expect(find.text('Layla & you'), findsOneWidget);
     await close();
     await close();
 

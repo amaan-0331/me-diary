@@ -310,6 +310,10 @@ class _AddConnectionPageState extends State<AddConnectionPage> {
       for (final p in store.people)
         if (p.id != me.id && !connected.contains(p.id) && p.name.isNotEmpty && (q.isEmpty || p.matches(q))) p,
     ];
+    // Your siblings and grandparents are family through your parents
+    // already, so they aren't listed as unconnected.
+    final through = [for (final p in cands) if (me.isYou && store.relationToYou(p.id) != null) p];
+    final loose = [for (final p in cands) if (!through.contains(p)) p];
     final exact = store.people.any((p) => p.isNamed(q));
     return [
       SearchField(controller: _q, hint: 'Search, or type a new name', onChanged: (_) => setState(() {})),
@@ -326,30 +330,34 @@ class _AddConnectionPageState extends State<AddConnectionPage> {
             _ticks.clear();
           }),
         ),
-      Padding(
-        padding: const EdgeInsets.only(top: 4, bottom: 4),
-        child: Text('NOT YET CONNECTED TO ${(me.isYou ? 'you' : me.called).toUpperCase()}', style: Txt.caps(color: Tone.faint, size: 12)),
-      ),
-      for (final p in cands)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 4),
-          child: ChoiceRow(
-            color: p.color,
-            title: p.isYou ? 'You' : p.name,
-            aka: p.isYou ? null : p.nickname,
-            sub: store.describe(p),
-            on: _who == p.id,
-            onTap: () => setState(() {
-              _who = p.id;
-              _newName = null;
-              _ticks.clear();
-            }),
+      for (final (title, group) in [('NOT YET CONNECTED TO ${(me.isYou ? 'you' : me.called).toUpperCase()}', loose), ('ALREADY FAMILY THROUGH OTHERS', through)])
+        if (group.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.only(top: 4, bottom: 4),
+            child: Text(title, style: Txt.caps(color: Tone.faint, size: 12)),
           ),
-        ),
+          for (final p in group) _candidate(store, p),
+        ],
       if (cands.isEmpty && q.isEmpty)
         Text('Everyone is already connected. Type a name to add someone new.', style: Txt.sans(14, color: Tone.sub, height: 1.5)),
     ];
   }
+
+  Widget _candidate(DiaryStore store, Person p) => Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: ChoiceRow(
+          color: p.color,
+          title: p.isYou ? 'You' : p.name,
+          aka: p.isYou ? null : p.nickname,
+          sub: store.describe(p),
+          on: _who == p.id,
+          onTap: () => setState(() {
+            _who = p.id;
+            _newName = null;
+            _ticks.clear();
+          }),
+        ),
+      );
 
   List<Widget> _relStep(Person me, Person? who) {
     final m = _poss(me, start: true), w = _poss(who, start: true);

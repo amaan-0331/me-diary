@@ -28,13 +28,18 @@ class PersonPage extends StatelessWidget {
     if (p == null) return const Scaffold();
     final lines = buildLines(store);
     final line = lines.byId[id]!;
-    final mems = store.entriesWith(id);
+    // Your own page is everything you've written; anyone else's, what you've
+    // tagged them in.
+    final mems = p.isYou ? store.entries : store.entriesWith(id);
     final nowT = lines.nowT;
     final end = line.end ?? nowT;
     // A partner or friend came into your life when you met, not when they
     // were born.
     final met = p.isYou ? null : store.metYou(id);
-    final from = math.max(math.max(line.start, lines.youStart), met?.t ?? line.start);
+    // Their line on this page starts when yours does: before that they
+    // weren't in your life yet.
+    final axis = math.max(line.start, lines.youStart);
+    final from = math.max(axis, met?.t ?? axis);
     final there = met != null
         ? 'since ${met.year}'
         : line.start <= lines.youStart + .5 && !p.isYou
@@ -100,12 +105,12 @@ class PersonPage extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _MiniLine(line: line, from: math.max(line.start, lines.youStart - 2), now: nowT, met: met?.t, memories: [for (final e in mems) e.t]),
+                        _MiniLine(line: line, from: axis, now: nowT, met: met?.t, memories: [for (final e in mems) e.t]),
                         const SizedBox(height: 10),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text('${math.max(line.start, lines.youStart - 2).floor()}', style: Txt.sans(12, color: Tone.faint)),
+                            Text('${axis.floor()}', style: Txt.sans(12, color: Tone.faint)),
                             Text(line.end == null ? 'Now' : '${line.end!.floor()}', style: Txt.sans(12, color: Tone.faint)),
                           ],
                         ),
@@ -136,7 +141,7 @@ class PersonPage extends StatelessWidget {
                       if (mems.length > 3)
                         TextButton(
                           onPressed: () {
-                            DiaryScope.nav(context).go(2, browsePerson: id);
+                            DiaryScope.nav(context).go(2, browsePerson: p.isYou ? null : id);
                             Navigator.popUntil(context, (r) => r.settings.name == '/diary' || r.isFirst);
                           },
                           child: Text('See all ${mems.length}', style: Txt.sans(13, color: Tone.amber)),
@@ -232,7 +237,8 @@ class _MiniPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final cy = size.height / 2;
-    final span = math.max(.5, w.now - w.from);
+    // At least a week, so someone who arrived today still gets a line.
+    final span = math.max(1 / 52, w.now - w.from);
     double x(double t) => 7 + (size.width - 14) * ((t - w.from) / span).clamp(0, 1);
     canvas.drawRect(Rect.fromLTWH(0, cy - 1, size.width, 2), Paint()..color = Tone.edge);
     final a0 = x(math.max(w.line.start, w.from)), b = x(w.line.end ?? w.now);

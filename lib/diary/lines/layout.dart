@@ -498,11 +498,13 @@ LinesData _build(DiaryStore store, List<Connection> extra, double nowT) {
         if (lines[id]!.start < l.start && lines[id]!.aliveAt(l.start)) lines[id]!,
     ];
     if (from.isEmpty || l._lanes.length < 2) continue;
-    final span = (1.8 / step).round();
+    // Out of the parents' line at once, then easing into its own lane, so a
+    // baby of a few months already has a line (and a name) of its own.
+    final span = (1.2 / step).round();
     for (var k = 0; k <= span && k < l._lanes.length; k++) {
       final t = t0 + (l._i0 + k) * step;
       final p = from.map((f) => f.lane(t)).reduce((a, b) => a + b) / from.length;
-      final u = _ease(k / span);
+      final v = 1 - k / span, u = 1 - v * v;
       l._lanes[k] = p * (1 - u) + l._lanes[k] * u;
     }
   }
