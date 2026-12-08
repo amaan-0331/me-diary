@@ -469,12 +469,17 @@ AssistantReply readReply(DiaryStore store, String text, {DateTime? now}) {
     links.add(link);
   }
 
-  // Someone new with no connection would have a line that joins nothing.
+  // Someone new with no connection would have a line that joins nothing,
+  // so they join you: a friend as a friend, anyone else as someone you know.
   final linked = {for (final l in links) ...[l.a, l.b]};
-  for (final r in [...people]) {
+  for (final r in people) {
     if (r.isNew && !linked.contains(r.key)) {
-      leftOut.add('${r.name}: not connected to anyone');
-      people.remove(r);
+      links.add(ReplyLink(
+        a: 'you',
+        b: r.key,
+        kind: r.group == PersonGroup.friend ? Kind.friend : Kind.other,
+        label: r.group == PersonGroup.family ? 'Relative' : null,
+      ));
     }
   }
 

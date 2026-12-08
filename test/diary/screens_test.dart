@@ -341,6 +341,8 @@ void main() {
     await t.pump(const Duration(milliseconds: 600));
     await t.enterText(find.byType(TextField).first, 'Mom');
     await t.pump(const Duration(milliseconds: 200));
+    expect(empty.people.where((p) => p.name == 'Mom'), isEmpty, reason: 'saved after a pause, not on every key');
+    await t.pump(const Duration(milliseconds: 300));
     expect(empty.people.where((p) => p.name == 'Mom'), hasLength(1));
     nav.currentState!.pop();
     await t.pump(const Duration(milliseconds: 600));

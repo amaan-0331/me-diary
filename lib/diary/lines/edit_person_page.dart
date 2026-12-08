@@ -33,6 +33,7 @@ class EditPersonPage extends StatefulWidget {
 class _EditPersonPageState extends State<EditPersonPage> {
   late final DiaryStore _store;
   late final TextEditingController _name;
+  Timer? _naming;
   bool _left = false;
 
   @override
@@ -44,6 +45,7 @@ class _EditPersonPageState extends State<EditPersonPage> {
 
   @override
   void dispose() {
+    _saveName();
     if (!_left) scheduleMicrotask(_leave);
     _name.dispose();
     super.dispose();
@@ -58,7 +60,24 @@ class _EditPersonPageState extends State<EditPersonPage> {
 
   Person? get _p => _store.person(widget.id);
 
+  /// Typing saves after a pause, not on every key: each save rebuilds
+  /// everything that shows this person, Lines included.
+  void _nameChanged(String _) {
+    _naming?.cancel();
+    _naming = Timer(const Duration(milliseconds: 400), _saveName);
+  }
+
+  void _saveName() {
+    _naming?.cancel();
+    _naming = null;
+    final p = _p, v = _name.text.trim();
+    if (p == null || p.name == v) return;
+    p.name = v;
+    _store.putPerson(p);
+  }
+
   void _update(void Function(Person p) f) {
+    if (_naming != null) _saveName();
     final p = _p;
     if (p == null) return;
     f(p);
@@ -252,7 +271,7 @@ class _EditPersonPageState extends State<EditPersonPage> {
                         textCapitalization: TextCapitalization.words,
                         style: Txt.sans(15),
                         decoration: InputDecoration(isDense: true, hintText: 'Their name', hintStyle: Txt.sans(15, color: Tone.faint)),
-                        onChanged: (v) => _update((p) => p.name = v.trim()),
+                        onChanged: _nameChanged,
                       ),
                     ),
                   ),

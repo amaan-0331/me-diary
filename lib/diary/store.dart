@@ -277,15 +277,18 @@ class DiaryStore extends ChangeNotifier {
     changed();
   }
 
-  /// The colour fewest people have.
+  /// The colour fewest people have, and not one of the last few people
+  /// added, so neighbours on Lines don't come out the same colour.
   Color nextColor() {
     final counts = {for (final c in personColors) c.$1.toARGB32(): 0};
     for (final p in _people) {
       final k = p.color.toARGB32();
       if (counts.containsKey(k)) counts[k] = counts[k]! + 1;
     }
+    final recent = {for (final p in _people.reversed.take(4)) p.color.toARGB32()};
     final least = counts.values.reduce(math.min);
-    return Color(counts.entries.firstWhere((e) => e.value == least).key);
+    final tied = [for (final e in counts.entries) if (e.value == least) e.key];
+    return Color(tied.firstWhere((k) => !recent.contains(k), orElse: () => tied.first));
   }
 
   Connection connect(String a, String b, Kind kind, {String? label, FuzzyDate? since, FuzzyDate? until}) {
@@ -330,7 +333,7 @@ class DiaryStore extends ChangeNotifier {
     for (final c in direct) {
       switch (c.kind) {
         case Kind.partner:
-          return 'Your partner';
+          return c.until != null || person(id)?.left == Left.drifted ? 'Your former partner' : 'Your partner';
         case Kind.parent:
           return c.a == id ? 'Your parent' : 'Your child';
         case Kind.sibling:
@@ -359,13 +362,25 @@ class DiaryStore extends ChangeNotifier {
   /// A short line for lists: what they are to you, else their group.
   String describe(Person p) {
     if (p.isYou) {
-      final partner = partnersOf(p.id).map(person).whereType<Person>().firstOrNull;
-      final c = partner == null ? null : _connections.firstWhere((c) => c.kind == Kind.partner && c.involves(p.id) && c.involves(partner.id));
-      if (partner != null) return 'With ${partner.name}${c?.since != null ? ' since ${c!.since!.year}' : ''}';
+      // Your partner now: not an ex, not someone who has gone; the latest
+      // if there's more than one.
+      final now = [
+        for (final c in _connections)
+          if (c.kind == Kind.partner && c.involves(p.id) && c.until == null)
+            if (person(c.other(p.id)) case final o? when o.left == null) (c, o),
+      ]..sort((x, y) => (x.$1.since?.t ?? 0).compareTo(y.$1.since?.t ?? 0));
+      if (now.isNotEmpty) {
+        final (c, o) = now.last;
+        return 'With ${o.name}${c.since != null ? ' since ${c.since!.year}' : ''}';
+      }
       return 'That’s you';
     }
     final rel = relationToYou(p.id) ?? (p.group == PersonGroup.family ? 'Family' : p.group == PersonGroup.friend ? 'Friend' : 'Someone you know');
-    return p.left == Left.drifted ? '$rel · drifted apart' : rel;
+    return switch (p.left) {
+      Left.drifted => '$rel · drifted apart',
+      Left.passed => '$rel · passed away',
+      null => rel,
+    };
   }
 
   // Queries ------------------------------------------------------------

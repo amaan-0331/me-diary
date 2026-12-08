@@ -138,7 +138,8 @@ Let me know if you want to add more.''';
   ]
 }''';
     final r = readReply(s, reply, now: now);
-    expect([for (final p in r.added) p.name], ['Ben', 'Future']);
+    expect([for (final p in r.added) p.name], ['Ben', 'Lonely', 'Future']);
+    expect(r.links.any((l) => l.a == 'you' && l.b == '3' && l.kind == Kind.friend), isTrue, reason: 'someone with no connection joins you');
     expect(r.added.first.since, isNull);
     expect(r.links.first.until, isNull, reason: 'the 2012 end is before the 2015 start');
     expect(r.leftOut, [
@@ -149,7 +150,6 @@ Let me know if you want to add more.''';
       'A connection of a kind AMN doesn’t have (“cousin”)',
       'A friend connection to “9”, who isn’t in the reply',
       'A connection from Ben to Ben',
-      'Lonely: not connected to anyone',
     ]);
   });
 
