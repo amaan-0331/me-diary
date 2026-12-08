@@ -53,23 +53,20 @@ void main() {
     expect(s.onThisDay(now).single.date.year, now.year - 1);
   });
 
-  test('lines: partners share a slot, children branch from parents', () async {
+  test('lines: you in the middle, roots left, partners twined', () async {
     final s = await sampleStore();
     final d = buildLines(s);
     LinePerson l(String name) => d.people.firstWhere((p) => p.name == name);
-    expect(d.slots, 7);
-    expect(l('Grandpa').slot, l('Nana').slot);
-    expect(l('Dad').slot, l('Mom').slot);
-    expect(l('You').slot, l('Layla').slot);
-    expect(l('Grandpa').slot, 0);
-    expect(l('Mom').slot, 1);
-    expect(l('You').from, 1);
-    expect(l('Aisha').from, 1);
-    expect(l('You').side, -1);
+    final you = l('You'), mom = l('Mom');
+    expect(you.lane(2015), 0);
+    expect(mom.lane(2015), lessThan(0));
+    expect(l('Aisha').lane(2015), lessThan(mom.lane(2015)), reason: 'a sibling sits past a parent');
+    expect(d.coupleAt(mom.id, 2015)!.$1.other(mom.id), l('Dad').id);
+    expect(d.coupleAt(you.id, 2025)!.$1.other(you.id), l('Layla').id);
+    expect(you.lane(you.start), closeTo(mom.lane(you.start), .05), reason: 'you grow out of your parents');
     expect(l('Grandpa').end, closeTo(2009.37, .01));
-    expect(l('Grandpa').unionEnd, closeTo(2009.37, .01));
-    expect(['Sam', 'Imran', 'Zara'].map((n) => l(n).slot), [4, 5, 6]);
+    expect(d.coupleAt(l('Grandpa').id, 2009.5)!.$2, lessThan(1), reason: 'the rope comes apart at his death');
     expect(d.memories.length, 11);
-    expect(d.minT, 1996);
+    expect(d.minT, 1940);
   });
 }

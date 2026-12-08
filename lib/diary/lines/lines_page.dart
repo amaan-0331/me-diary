@@ -109,13 +109,16 @@ class _LinesPageState extends State<LinesPage> {
                     builder: (context, s, _) {
                       final born = c.data.youStart;
                       final age = (s.t - born).floor();
+                      final present = s.t >= c.data.nowT - .02;
                       final who = noBirthday
                           ? null
                           : s.t < born
                               ? 'Before you were born'
                               : age == 0
                                   ? 'The year you were born'
-                                  : 'You were $age';
+                                  : present
+                                      ? 'You’re $age'
+                                      : 'You were $age';
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -168,11 +171,31 @@ class _LinesPageState extends State<LinesPage> {
                 children: [
                   Positioned.fill(
                     child: Semantics(
-                      label: 'Timeline of the people in your life. Tap to play or pause, drag to move through the years, pinch to zoom.',
-                      child: LinesView(
-                        controller: c,
-                        onInteract: _touch,
-                        onPerson: (id) => Navigator.push(context, PersonPage.route(id)),
+                      label: 'Timeline of the people in your life. Tap a line to see who it is, drag up and down through the years or sideways to look around, pinch to zoom.',
+                      child: LinesView(controller: c, onInteract: _touch),
+                    ),
+                  ),
+                  Positioned(
+                    top: 10,
+                    right: 12,
+                    child: ValueListenableBuilder<bool>(
+                      valueListenable: c.offCenter,
+                      builder: (context, off, _) => AnimatedOpacity(
+                        opacity: off ? 1 : 0,
+                        duration: const Duration(milliseconds: 180),
+                        child: IgnorePointer(
+                          ignoring: !off,
+                          child: Pill(
+                            height: 32,
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            onTap: () => c.recenter(),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              const Icon(FluentIcons.target_16_regular, size: 16, color: Tone.amber),
+                              const SizedBox(width: 6),
+                              Text('Back to you', style: Txt.sans(13, weight: FontWeight.w600)),
+                            ]),
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -197,7 +220,21 @@ class _LinesPageState extends State<LinesPage> {
                       left: 58,
                       right: 14,
                       bottom: 14,
-                      child: _CaptionSwitch(caption: c.caption, people: () => c.data.byId, showHint: !_touched),
+                      child: ValueListenableBuilder<String?>(
+                        valueListenable: c.selected,
+                        builder: (context, id, _) => id != null && c.data.byId[id] != null
+                            ? _Selected(
+                                key: ValueKey(id),
+                                line: c.data.byId[id]!,
+                                person: store.person(id),
+                                about: store.person(id) == null ? '' : store.describe(store.person(id)!),
+                                memories: c.data.memories.where((m) => m.who == id).length,
+                                onClose: () => c.select(null),
+                                onOpen: () => Navigator.push(context, PersonPage.route(id)),
+                                onDate: () => Navigator.push(context, EditPersonPage.route(id)),
+                              )
+                            : _CaptionSwitch(caption: c.caption, people: () => c.data.byId, showHint: !_touched),
+                      ),
                     ),
                 ],
               ),
@@ -332,7 +369,7 @@ class _CaptionSwitchState extends State<_CaptionSwitch> {
         : widget.showHint
             ? Padding(
                 padding: const EdgeInsets.only(bottom: 2),
-                child: Text('Tap to play · drag through the years · pinch to zoom', textAlign: TextAlign.center, style: Txt.sans(12, color: Tone.faint)),
+                child: Text('Tap a line to see who · drag through the years · pinch to zoom', textAlign: TextAlign.center, style: Txt.sans(12, color: Tone.faint)),
               )
             : const SizedBox.shrink();
     return AnimatedSwitcher(
@@ -382,6 +419,101 @@ class _Caption extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The line you tapped: who they are to you, their years, and the way to
+/// their page.
+class _Selected extends StatelessWidget {
+  const _Selected({
+    super.key,
+    required this.line,
+    required this.person,
+    required this.about,
+    required this.memories,
+    required this.onClose,
+    required this.onOpen,
+    required this.onDate,
+  });
+
+  final LinePerson line;
+  final Person? person;
+  final String about;
+  final int memories;
+  final VoidCallback onClose;
+  final VoidCallback onOpen;
+  final VoidCallback onDate;
+
+  @override
+  Widget build(BuildContext context) {
+    final years = line.end != null
+        ? '${line.start.floor()}–${line.end!.floor()}'
+        : line.dated
+            ? '${person?.sinceWord == 'Met' ? 'Since' : 'Born'} ${line.start.floor()}'
+            : null;
+    final facts = [
+      if (about.isNotEmpty) about,
+      ?years,
+      memories == 0 ? 'No memories yet' : memories == 1 ? '1 memory' : '$memories memories',
+    ].join(' · ');
+    return DecoratedBox(
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), boxShadow: Lift.card),
+      child: Material(
+        color: Tone.card,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Tone.edge)),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 6, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Dot(line.color, size: 10, glow: true),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      line.isYou ? 'You' : (line.name.isEmpty ? 'Someone' : line.name),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Txt.serif(18, color: Tone.text),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: onClose,
+                    icon: const Icon(FluentIcons.dismiss_16_regular, size: 16, color: Tone.faint),
+                  ),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: Text(facts, style: Txt.sans(13, color: Tone.sub, height: 1.4)),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  Pill(
+                    selected: true,
+                    height: 34,
+                    onTap: onOpen,
+                    child: Text(line.isYou ? 'Your page' : 'Open', style: Txt.sans(13, weight: FontWeight.w600)),
+                  ),
+                  if (!line.dated && !line.isYou)
+                    Pill(
+                      height: 34,
+                      onTap: onDate,
+                      child: Text(person?.sinceWord == 'Born' ? 'When were they born?' : 'When did you meet?', style: Txt.sans(13)),
+                    ),
+                ],
+              ),
+            ],
           ),
         ),
       ),
@@ -468,21 +600,23 @@ class LinesPreview extends StatefulWidget {
 class _LinesPreviewState extends State<LinesPreview> {
   late final LinesController _c = LinesController(
     data: widget.data,
-    zoom: .42,
+    zoom: .5,
     nowRatio: .3,
     quiet: true,
-    noTap: true,
     focus: widget.focus,
     at: widget.at ?? widget.data.nowT,
-  );
+  )..centerOn(widget.focus, animate: false);
 
   @override
   void didUpdateWidget(LinesPreview old) {
     super.didUpdateWidget(old);
     if (old.data != widget.data) _c.data = widget.data;
     _c.focus = widget.focus;
+    if (!_same(old.focus, widget.focus)) _c.centerOn(widget.focus);
     if (old.at != widget.at) _c.goTo(widget.at ?? widget.data.nowT, duration: .9);
   }
+
+  static bool _same(Set<String>? a, Set<String>? b) => (a ?? const {}).length == (b ?? const {}).length && (a ?? const {}).containsAll(b ?? const {});
 
   @override
   void dispose() {
