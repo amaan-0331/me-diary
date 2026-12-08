@@ -123,6 +123,16 @@ void main() {
     expect(find.text('2 entries'), findsOneWidget);
     await _shot(t, '07b-search');
     await t.enterText(find.byType(TextField).first, '');
+    await t.tap(find.text('Feelings'));
+    await t.pumpAndSettle();
+    await _shot(t, '07c-feelings');
+    await t.tap(find.text('At ease'));
+    await t.pumpAndSettle();
+    expect(find.text('2 entries'), findsOneWidget);
+    await _shot(t, '07d-at-ease');
+    await t.tap(find.text('At ease'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).first, '');
     await t.pumpAndSettle();
 
     await t.tap(find.text('Lines').last);
@@ -262,7 +272,7 @@ void main() {
     await _shot(t, '20-people-sheet');
     await close();
     await tapIcon(FluentIcons.emoji_24_regular);
-    await _shot(t, '21-mood-sheet');
+    await _shot(t, '21-feeling-sheet');
     await close();
     await tapIcon(FluentIcons.location_24_regular);
     await _shot(t, '22-place-sheet');
@@ -315,6 +325,36 @@ void main() {
     await open(t, PersonPage.route(id('Sam')));
     await _shot(t, '32-person-sam');
     await close();
+  });
+
+  testWidgets('the feeling sheet: start from a word, add your own', (t) async {
+    await app(t);
+    await open(t, WritePage.route());
+    await t.tap(find.byIcon(FluentIcons.emoji_24_regular).first);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 600));
+    expect(find.text('Touch where it sits'), findsOneWidget);
+    await _shot(t, '21b-feeling-empty');
+
+    // A word picked first puts the dot where it sits.
+    await t.tap(find.text('Calm'));
+    await t.pump();
+    expect(find.text('Touch where it sits'), findsNothing);
+    expect(find.text('Fairly light, very low energy'), findsOneWidget);
+    await t.ensureVisible(find.text('Other words…'));
+    await t.tap(find.text('Other words…'));
+    await t.pump();
+    await t.enterText(find.byType(TextField).last, 'wistful');
+    await t.pump();
+    await t.ensureVisible(find.text('Add “Wistful”'));
+    await t.tap(find.text('Add “Wistful”'));
+    await t.pump();
+    expect(find.text('2 of 3'), findsOneWidget);
+    await _shot(t, '21c-feeling-words');
+    await t.tap(find.text('Done').last);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 600));
+    expect(find.text('Calm, Wistful'), findsOneWidget);
   });
 
   testWidgets('a new diary starts empty and asks for your people', (t) async {

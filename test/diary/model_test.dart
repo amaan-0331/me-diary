@@ -30,7 +30,7 @@ void main() {
     await quick.load();
     final rania = quick.addPerson('Rania');
     final now = DateTime(2026, 12, 8, 20, 30);
-    final note = Entry(id: DiaryStore.newId(), date: FuzzyDate.of(now), minute: 1230, written: now, text: 'Sunset', people: [rania.id], mood: Mood.calm);
+    final note = Entry(id: DiaryStore.newId(), date: FuzzyDate.of(now), minute: 1230, written: now, text: 'Sunset', people: [rania.id], feeling: Feeling.word('Calm'));
     await quick.putInInbox(note, people: [rania]);
     // Saved again later (left for the photo picker, then Save): still one note.
     await quick.putInInbox(note..text = 'Sunset from the balcony', people: [rania]);
@@ -64,7 +64,28 @@ void main() {
     expect(again.people.map((p) => p.name), s.people.map((p) => p.name));
     expect(again.connections.length, s.connections.length);
     expect(again.entries.first.text, startsWith('Dinner at Nana'));
-    expect(again.entries.first.mood, Mood.grateful);
+    expect(again.entries.first.feeling?.words, ['Grateful', 'Nostalgic']);
+    expect(again.entries.first.feeling?.corner, Corner.easy);
+  });
+
+  test('feelings: old single moods read as a spot and their word', () {
+    final now = DateTime(2025, 3, 1);
+    Entry old(String mood) => Entry.fromJson({...Entry(id: 'e', date: FuzzyDate.of(now), written: now).toJson(), 'mood': mood});
+    expect(old('low').feeling?.words, ['Down']);
+    expect(old('low').feeling?.corner, Corner.low);
+    expect(old('angry').feeling?.words, ['Frustrated']);
+    expect(old('calm').feeling?.corner, Corner.easy);
+    expect(old('nonsense').feeling, isNull);
+
+    // Saved again, it's a feeling and stays one.
+    final f = Entry.fromJson(old('joyful').toJson()).feeling!;
+    expect(f.words, ['Joyful']);
+    expect(f.corner, Corner.bright);
+    expect(Entry.fromJson(old('joyful').toJson()).toJson().containsKey('mood'), isFalse);
+
+    // Words nearest a spot come first.
+    expect(wordsNear(-.25, -.8, count: 1), ['Tired']);
+    expect(const Feeling(.6, .6).label, 'Bright');
   });
 
   test('relations to you are worked out from connections', () async {
@@ -84,7 +105,9 @@ void main() {
     expect(s.search(query: 'raft').single.text, contains('raft'));
     expect(s.search(query: 'zara').length, 2);
     expect(s.search(place: 'Nana’s house').length, 1);
-    expect(s.search(mood: Mood.calm).length, 1);
+    expect(s.search(corner: Corner.easy).length, 2);
+    expect(s.search(feeling: 'Calm').length, 1);
+    expect(s.search(query: 'nostalgic').length, 1);
     final now = DateTime.now();
     expect(s.onThisDay(now).single.date.year, now.year - 1);
   });

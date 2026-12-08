@@ -6,6 +6,7 @@ import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'feeling.dart';
 import 'model.dart';
 import 'sheets.dart';
 import 'store.dart';
@@ -197,10 +198,10 @@ class _QuickNotePageState extends State<QuickNotePage> with SingleTickerProvider
     setState(() => _e.people = ids);
   });
 
-  Future<void> _pickMood() => _then(() async {
-    final m = await pickMood(context, _e.mood);
+  Future<void> _pickFeeling() => _then(() async {
+    final m = await pickFeeling(context, _e.feeling);
     if (m == null || !mounted) return;
-    setState(() => _e.mood = m.$1);
+    setState(() => _e.feeling = m.$1);
   });
 
   Future<void> _pickPlace() => _then(() async {
@@ -308,7 +309,7 @@ class _QuickNotePageState extends State<QuickNotePage> with SingleTickerProvider
                                       ),
                                     ),
                                   ],
-                                  if (people.isNotEmpty || _e.mood != null || _e.place != null) ...[
+                                  if (people.isNotEmpty || _e.feeling != null || _e.place != null) ...[
                                     const SizedBox(height: 12),
                                     Wrap(
                                       spacing: 8,
@@ -320,13 +321,13 @@ class _QuickNotePageState extends State<QuickNotePage> with SingleTickerProvider
                                             onTap: _pickPeople,
                                             onRemove: () => setState(() => _e.people.remove(p.id)),
                                           ),
-                                        if (_e.mood != null)
+                                        if (_e.feeling != null)
                                           InfoChip(
                                             icon: FluentIcons.circle_16_filled,
-                                            color: _e.mood!.color,
-                                            label: _e.mood!.label,
-                                            onTap: _pickMood,
-                                            onRemove: () => setState(() => _e.mood = null),
+                                            lead: FeelingBadge.of(_e.feeling!, size: 14),
+                                            label: _e.feeling!.label,
+                                            onTap: _pickFeeling,
+                                            onRemove: () => setState(() => _e.feeling = null),
                                           ),
                                         if (_e.place != null)
                                           InfoChip(
@@ -349,7 +350,7 @@ class _QuickNotePageState extends State<QuickNotePage> with SingleTickerProvider
                               children: [
                                 RoundButton(icon: FluentIcons.camera_24_regular, label: 'Add photo', color: Tone.soft, onTap: _addPhotos),
                                 RoundButton(icon: FluentIcons.person_add_24_regular, label: 'Tag someone', color: Tone.soft, onTap: _pickPeople),
-                                RoundButton(icon: FluentIcons.emoji_24_regular, label: 'How did it feel', color: Tone.soft, onTap: _pickMood),
+                                RoundButton(icon: FluentIcons.emoji_24_regular, label: 'How did it feel', color: Tone.soft, onTap: _pickFeeling),
                                 RoundButton(icon: FluentIcons.location_24_regular, label: 'Place', color: Tone.soft, onTap: _pickPlace),
                                 const Spacer(),
                                 _SaveButton(on: !_e.isEmpty, onTap: _close),

@@ -124,21 +124,137 @@ class FuzzyDate implements Comparable<FuzzyDate> {
   }
 }
 
-/// How an entry felt. Optional, one per entry.
-enum Mood {
-  joyful('Joyful', Color(0xFFF0C75E)),
-  calm('Calm', Color(0xFF6FD3B8)),
-  grateful('Grateful', Color(0xFFB5D86A)),
-  loved('Loved', Color(0xFFF28CA8)),
-  tired('Tired', Color(0xFF9EA3C0)),
-  low('Low', Color(0xFF7FB2F0)),
-  anxious('Anxious', Color(0xFFC9A0F5)),
-  angry('Frustrated', Color(0xFFF2766B));
+/// The four corners of the feeling field.
+enum Corner {
+  tense('Tense', Color(0xFFF2766B), -.6, .6),
+  bright('Bright', Color(0xFFF0C75E), .6, .6),
+  low('Low', Color(0xFF7FB2F0), -.6, -.6),
+  easy('At ease', Color(0xFF6FD3B8), .6, -.6);
 
-  const Mood(this.label, this.color);
+  const Corner(this.label, this.color, this.x, this.y);
 
   final String label;
   final Color color;
+
+  /// A spot well inside the corner, for drawing it.
+  final double x, y;
+
+  static Corner of(double x, double y) => y >= 0 ? (x < 0 ? tense : bright) : (x < 0 ? low : easy);
+}
+
+/// How an entry felt: a spot on the feeling field and up to three words.
+///
+/// [x] runs from heavy (-1) to light (1), [y] from less energy (-1) to more
+/// (1). This is the Mood Meter: tired and calm both feel low on energy, but
+/// one is heavy and the other light.
+class Feeling {
+  const Feeling(this.x, this.y, [this.words = const []]);
+
+  /// A feeling put where its word sits on the field.
+  factory Feeling.word(String word) {
+    final (x, y) = feelingWords[word] ?? (0.0, 0.0);
+    return Feeling(x, y, [word]);
+  }
+
+  static const maxWords = 3;
+
+  final double x, y;
+  final List<String> words;
+
+  Corner get corner => Corner.of(x, y);
+  Color get color => feelingColor(x, y);
+
+  /// "Grateful, Nostalgic", or the corner when no words were picked.
+  String get label => words.isEmpty ? corner.label : words.join(', ');
+
+  Map<String, Object?> toJson() => {
+        'x': (x * 1000).round() / 1000,
+        'y': (y * 1000).round() / 1000,
+        if (words.isNotEmpty) 'w': words,
+      };
+
+  /// Also reads the single mood word entries had before the feeling field.
+  static Feeling? fromJson(Object? j) {
+    if (j is Map && j['x'] is num && j['y'] is num) {
+      return Feeling((j['x'] as num).toDouble(), (j['y'] as num).toDouble(), [...?(j['w'] as List?)?.cast<String>()]);
+    }
+    final word = _moods[j];
+    return word == null ? null : Feeling.word(word);
+  }
+
+  static const _moods = {
+    'joyful': 'Joyful',
+    'calm': 'Calm',
+    'grateful': 'Grateful',
+    'loved': 'Loved',
+    'tired': 'Tired',
+    'low': 'Down',
+    'anxious': 'Anxious',
+    'angry': 'Frustrated',
+  };
+}
+
+/// Words for feelings, each where it sits on the feeling field (x, y).
+const feelingWords = <String, (double, double)>{
+  // More energy, light.
+  'Excited': (.7, .85),
+  'Amazed': (.55, .95),
+  'Joyful': (.85, .6),
+  'Inspired': (.45, .75),
+  'Proud': (.6, .5),
+  'Motivated': (.3, .6),
+  'Playful': (.75, .35),
+  'In love': (.92, .45),
+  'Hopeful': (.4, .25),
+  'Curious': (.2, .4),
+  // Less energy, light.
+  'Loved': (.9, -.15),
+  'Grateful': (.8, -.25),
+  'Content': (.65, -.35),
+  'Relieved': (.4, -.3),
+  'Tender': (.75, -.55),
+  'Calm': (.5, -.6),
+  'Cosy': (.65, -.75),
+  'Safe': (.3, -.65),
+  'Peaceful': (.45, -.88),
+  'Nostalgic': (.12, -.4),
+  // More energy, heavy.
+  'Overwhelmed': (-.5, .9),
+  'Angry': (-.85, .8),
+  'Anxious': (-.6, .7),
+  'Nervous': (-.3, .75),
+  'Stressed': (-.5, .55),
+  'Frustrated': (-.75, .45),
+  'Restless': (-.2, .5),
+  'Irritated': (-.4, .3),
+  'Jealous': (-.65, .25),
+  'Embarrassed': (-.3, .2),
+  // Less energy, heavy.
+  'Guilty': (-.5, -.15),
+  'Disappointed': (-.65, -.25),
+  'Hurt': (-.85, -.3),
+  'Sad': (-.75, -.5),
+  'Down': (-.5, -.45),
+  'Homesick': (-.3, -.4),
+  'Lonely': (-.65, -.65),
+  'Bored': (-.12, -.55),
+  'Tired': (-.25, -.8),
+  'Drained': (-.5, -.85),
+  'Empty': (-.75, -.92),
+};
+
+/// The colour of a spot on the feeling field, blended from its corners.
+Color feelingColor(double x, double y) {
+  final u = ((x + 1) / 2).clamp(0.0, 1.0), v = ((y + 1) / 2).clamp(0.0, 1.0);
+  final top = Color.lerp(Corner.tense.color, Corner.bright.color, u)!;
+  final bottom = Color.lerp(Corner.low.color, Corner.easy.color, u)!;
+  return Color.lerp(bottom, top, v)!;
+}
+
+/// The words closest to a spot, nearest first.
+List<String> wordsNear(double x, double y, {int count = 8}) {
+  double d((double, double) p) => (p.$1 - x) * (p.$1 - x) + (p.$2 - y) * (p.$2 - y);
+  return (feelingWords.keys.toList()..sort((a, b) => d(feelingWords[a]!).compareTo(d(feelingWords[b]!)))).take(count).toList();
 }
 
 /// The weather when an entry was written, from the weather widget.
@@ -184,7 +300,7 @@ class Entry {
     List<String>? photos,
     this.place,
     this.weather,
-    this.mood,
+    this.feeling,
   })  : edited = edited ?? written,
         people = people ?? [],
         photos = photos ?? [];
@@ -206,7 +322,7 @@ class Entry {
   List<String> photos;
   String? place;
   EntryWeather? weather;
-  Mood? mood;
+  Feeling? feeling;
 
   bool get isEmpty => text.trim().isEmpty && photos.isEmpty;
 
@@ -239,7 +355,7 @@ class Entry {
         if (photos.isNotEmpty) 'photos': photos,
         if (place != null) 'place': place,
         if (weather != null) 'weather': weather!.toJson(),
-        if (mood != null) 'mood': mood!.name,
+        if (feeling != null) 'feel': feeling!.toJson(),
       };
 
   factory Entry.fromJson(Map<String, Object?> j) => Entry(
@@ -253,7 +369,7 @@ class Entry {
         photos: [...?(j['photos'] as List?)?.cast<String>()],
         place: j['place'] as String?,
         weather: EntryWeather.fromJson(j['weather']),
-        mood: Mood.values.asNameMap()[j['mood']],
+        feeling: Feeling.fromJson(j['feel'] ?? j['mood']),
       );
 }
 
@@ -282,6 +398,7 @@ class Person {
   Person({
     required this.id,
     required this.name,
+    this.nickname,
     required this.color,
     required this.group,
     this.since,
@@ -290,7 +407,14 @@ class Person {
   });
 
   final String id;
+
+  /// Their proper name: "Zainab".
   String name;
+
+  /// What you call them, when it isn't their name: "Zaiii". Null when
+  /// there isn't one.
+  String? nickname;
+
   Color color;
   PersonGroup group;
 
@@ -303,6 +427,22 @@ class Person {
 
   bool get isYou => group == PersonGroup.you;
 
+  /// What you call them: their nickname, else their name. For anything
+  /// that speaks of them the way you would: tags, their line, sentences.
+  String get called => nickname ?? name;
+
+  /// Sets the nickname, dropping one that's empty or just their name.
+  void setNickname(String? v) {
+    final t = v?.trim() ?? '';
+    nickname = t.isEmpty || t.toLowerCase() == name.trim().toLowerCase() ? null : t;
+  }
+
+  /// Whether a search for [q] (lowercase) finds them by either name.
+  bool matches(String q) => name.toLowerCase().contains(q) || (nickname?.toLowerCase().contains(q) ?? false);
+
+  /// Whether [q] (lowercase) is exactly one of their names.
+  bool isNamed(String q) => name.toLowerCase() == q || nickname?.toLowerCase() == q;
+
   /// "Born" for you and family, "Met" for everyone else.
   String get sinceWord => group == PersonGroup.you || group == PersonGroup.family ? 'Born' : 'Met';
 
@@ -311,6 +451,7 @@ class Person {
   Map<String, Object?> toJson() => {
         'id': id,
         'name': name,
+        if (nickname != null) 'nickname': nickname,
         'color': color.toARGB32(),
         'group': group.name,
         if (since != null) 'since': since!.toJson(),
@@ -321,6 +462,7 @@ class Person {
   factory Person.fromJson(Map<String, Object?> j) => Person(
         id: j['id']! as String,
         name: j['name'] as String? ?? '',
+        nickname: j['nickname'] as String?,
         color: Color(j['color']! as int),
         group: PersonGroup.values.asNameMap()[j['group']] ?? PersonGroup.other,
         since: FuzzyDate.fromJson(j['since']),

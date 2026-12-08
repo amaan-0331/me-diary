@@ -497,19 +497,33 @@ class DiaryStore extends ChangeNotifier {
     return counts.keys.toList()..sort((a, b) => counts[b]!.compareTo(counts[a]!));
   }
 
-  /// Finds entries by words, people's names and places.
-  List<Entry> search({String query = '', String? person, String? place, Mood? mood, bool photos = false}) {
+  /// The feeling words used in entries, most used first.
+  List<String> usedFeelingWords() {
+    final counts = <String, int>{};
+    for (final e in _entries) {
+      for (final w in e.feeling?.words ?? const <String>[]) {
+        counts[w] = (counts[w] ?? 0) + 1;
+      }
+    }
+    return counts.keys.toList()..sort((a, b) => counts[b]!.compareTo(counts[a]!));
+  }
+
+  /// Finds entries by words, people's names, places and feelings. [corner]
+  /// is where on the feeling field; [feeling] one of its words.
+  List<Entry> search({String query = '', String? person, String? place, Corner? corner, String? feeling, bool photos = false}) {
     final words = query.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
     final names = {for (final p in _people) p.id: p.name.toLowerCase()};
     return [
       for (final e in _entries)
         if ((person == null || e.people.contains(person)) &&
             (place == null || e.place == place) &&
-            (mood == null || e.mood == mood) &&
+            (corner == null || e.feeling?.corner == corner) &&
+            (feeling == null || (e.feeling?.words.contains(feeling) ?? false)) &&
             (!photos || e.photos.isNotEmpty) &&
             words.every((w) {
               if (e.text.toLowerCase().contains(w)) return true;
               if ((e.place ?? '').toLowerCase().contains(w)) return true;
+              if (e.feeling?.words.any((f) => f.toLowerCase().contains(w)) ?? false) return true;
               if (e.date.label.toLowerCase().contains(w)) return true;
               return e.people.any((id) => (names[id] ?? '').contains(w));
             }))

@@ -41,7 +41,7 @@ Future<DiaryStore> sampleStore({Directory? dir}) async {
   // Recent entries follow today's date, so Today and "On this day" always have something.
   final today = DateTime.now();
   FuzzyDate daysAgo(int d) => FuzzyDate.of(DateTime(today.year, today.month, today.day - d));
-  void write(FuzzyDate d, String text, List<Person> who, {int? minute, String? place, Mood? mood}) => s.putEntry(Entry(
+  void write(FuzzyDate d, String text, List<Person> who, {int? minute, String? place, Feeling? feeling}) => s.putEntry(Entry(
         id: 'e${n++}',
         date: d,
         minute: minute,
@@ -49,7 +49,7 @@ Future<DiaryStore> sampleStore({Directory? dir}) async {
         text: text,
         people: [for (final p in who) p.id],
         place: place,
-        mood: mood,
+        feeling: feeling,
       ));
   write(const FuzzyDate.month(2004, 6), 'Aisha came home from the hospital. She was so small.', [aisha]);
   write(const FuzzyDate.around(2007), 'Grandpa taught me to ride a bike on the lane behind his house.', [grandpa]);
@@ -57,12 +57,12 @@ Future<DiaryStore> sampleStore({Directory? dir}) async {
   write(const FuzzyDate.around(2011), 'Summer at Nana’s. Mango every afternoon, card games every night.', [nana]);
   write(const FuzzyDate.year(2014, YearPart.middle), 'The coast trip. No plan, one cassette that only played side B.', [imran]);
   write(const FuzzyDate.month(2016, 8), 'Met Zara at the library quiz night. We lost, badly.', [zara]);
-  write(const FuzzyDate.month(2023, 2), 'Layla said yes. I forgot my own phone number for an hour.', [layla], mood: Mood.joyful);
+  write(const FuzzyDate.month(2023, 2), 'Layla said yes. I forgot my own phone number for an hour.', [layla], feeling: const Feeling(.8, .75, ['Joyful', 'In love']));
   write(const FuzzyDate.month(2023, 8), 'Results day. Dad pretended not to be nervous.', [dad]);
   write(FuzzyDate.of(DateTime(today.year - 1, today.month, today.day)), 'First night in the new flat. Nothing unpacked except the kettle, and somehow that was enough.', [mom], minute: 22 * 60 + 5, place: 'The new flat');
-  write(daysAgo(3), 'Finally fixed the clock widget. Sat with tea for ten minutes just watching it tick.', [], minute: 19 * 60 + 40, mood: Mood.calm);
-  write(daysAgo(1), 'Long walk with Zara after work. She moves to Melbourne in March and I keep pretending it’s further off than it is.', [zara], minute: 22 * 60 + 12, mood: Mood.low);
-  write(daysAgo(0), 'Dinner at Nana’s. She made the lentil soup again and told the story about the radio for the fourth time this year. I didn’t mind at all.', [nana], minute: 21 * 60 + 41, place: 'Nana’s house', mood: Mood.grateful);
+  write(daysAgo(3), 'Finally fixed the clock widget. Sat with tea for ten minutes just watching it tick.', [], minute: 19 * 60 + 40, feeling: Feeling.word('Calm'));
+  write(daysAgo(1), 'Long walk with Zara after work. She moves to Melbourne in March and I keep pretending it’s further off than it is.', [zara], minute: 22 * 60 + 12, feeling: const Feeling(-.45, -.5, ['Sad', 'Tender']));
+  write(daysAgo(0), 'Dinner at Nana’s. She made the lentil soup again and told the story about the radio for the fourth time this year. I didn’t mind at all.', [nana], minute: 21 * 60 + 41, place: 'Nana’s house', feeling: const Feeling(.75, -.3, ['Grateful', 'Nostalgic']));
   await s.flush();
   return s;
 }

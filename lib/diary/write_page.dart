@@ -5,6 +5,7 @@ import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'entry_page.dart';
+import 'feeling.dart';
 import 'model.dart';
 import 'person_page.dart';
 import 'sheets.dart';
@@ -205,10 +206,10 @@ class _WritePageState extends State<WritePage> {
     _changed();
   }
 
-  Future<void> _pickMood() async {
-    final m = await pickMood(context, _e.mood);
+  Future<void> _pickFeeling() async {
+    final m = await pickFeeling(context, _e.feeling);
     if (m == null || !mounted) return;
-    setState(() => _e.mood = m.$1);
+    setState(() => _e.feeling = m.$1);
     _changed();
   }
 
@@ -291,7 +292,7 @@ class _WritePageState extends State<WritePage> {
                   ],
                 ),
               ),
-              if (_e.weather != null || _e.place != null || _e.mood != null)
+              if (_e.weather != null || _e.place != null || _e.feeling != null)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
                   child: Align(
@@ -319,14 +320,14 @@ class _WritePageState extends State<WritePage> {
                               _changed();
                             },
                           ),
-                        if (_e.mood != null)
+                        if (_e.feeling != null)
                           InfoChip(
                             icon: FluentIcons.circle_16_filled,
-                            color: _e.mood!.color,
-                            label: _e.mood!.label,
-                            onTap: _pickMood,
+                            lead: FeelingBadge.of(_e.feeling!, size: 14),
+                            label: _e.feeling!.label,
+                            onTap: _pickFeeling,
                             onRemove: () {
-                              setState(() => _e.mood = null);
+                              setState(() => _e.feeling = null);
                               _changed();
                             },
                           ),
@@ -416,7 +417,7 @@ class _WritePageState extends State<WritePage> {
                   children: [
                     RoundButton(icon: FluentIcons.camera_24_regular, label: 'Add photo', color: Tone.soft, size: 48, onTap: _addPhotos),
                     RoundButton(icon: FluentIcons.person_add_24_regular, label: 'Tag someone', color: Tone.soft, size: 48, onTap: _pickPeople),
-                    RoundButton(icon: FluentIcons.emoji_24_regular, label: 'How did it feel', color: Tone.soft, size: 48, onTap: _pickMood),
+                    RoundButton(icon: FluentIcons.emoji_24_regular, label: 'How did it feel', color: Tone.soft, size: 48, onTap: _pickFeeling),
                     RoundButton(icon: FluentIcons.location_24_regular, label: 'Place', color: Tone.soft, size: 48, onTap: _pickPlace),
                     const Spacer(),
                     AnimatedSwitcher(

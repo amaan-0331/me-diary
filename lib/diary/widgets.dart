@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'feeling.dart';
 import 'model.dart';
 import 'store.dart';
 import 'theme.dart';
@@ -200,13 +201,16 @@ class PersonChip extends StatelessWidget {
 
 /// A small outlined chip with an icon and an × to remove it.
 class InfoChip extends StatelessWidget {
-  const InfoChip({super.key, required this.icon, required this.label, this.onTap, this.onRemove, this.color});
+  const InfoChip({super.key, required this.icon, required this.label, this.onTap, this.onRemove, this.color, this.lead});
 
   final IconData icon;
   final String label;
   final VoidCallback? onTap;
   final VoidCallback? onRemove;
   final Color? color;
+
+  /// Shown instead of the icon.
+  final Widget? lead;
 
   @override
   Widget build(BuildContext context) => Material(
@@ -221,7 +225,7 @@ class InfoChip extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon, size: 16, color: color ?? Tone.sub),
+                lead ?? Icon(icon, size: 16, color: color ?? Tone.sub),
                 const SizedBox(width: 6),
                 Text(label, style: Txt.sans(13, color: Tone.sub)),
                 if (onRemove != null)
@@ -344,7 +348,7 @@ class EntryTile extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(child: Text(entryWhen(context, entry), style: Txt.sans(13, color: Tone.sub))),
-                if (entry.mood != null) ...[Dot(entry.mood!.color, size: 7), const SizedBox(width: 6), Text(entry.mood!.label, style: Txt.sans(13, color: Tone.sub))],
+                if (entry.feeling != null) ConstrainedBox(constraints: const BoxConstraints(maxWidth: 200), child: FeelingLabel(entry.feeling!)),
                 if (showWeather && entry.weather != null) Text('  ${entry.weather!.label()}', style: Txt.sans(13, color: Tone.sub)),
               ],
             ),

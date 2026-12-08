@@ -2,15 +2,16 @@ import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'entry_page.dart';
+import 'feeling.dart';
 import 'model.dart';
 import 'store.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-enum _Open { none, people, places, moods }
+enum _Open { none, people, places, feelings }
 
 /// Finding things again: search, filters for people, places, photos and
-/// moods, and a calendar with every day you wrote marked.
+/// feelings, and a calendar with every day you wrote marked.
 class BrowsePage extends StatefulWidget {
   const BrowsePage({super.key});
 
@@ -22,7 +23,8 @@ class _BrowsePageState extends State<BrowsePage> {
   final _q = TextEditingController();
   final _focus = FocusNode();
   String? _person, _place;
-  Mood? _mood;
+  Corner? _corner;
+  String? _feeling;
   bool _photos = false;
   _Open _open = _Open.none;
   late DateTime _month;
@@ -70,7 +72,7 @@ class _BrowsePageState extends State<BrowsePage> {
     super.dispose();
   }
 
-  bool get _filtering => _q.text.trim().isNotEmpty || _person != null || _place != null || _mood != null || _photos;
+  bool get _filtering => _q.text.trim().isNotEmpty || _person != null || _place != null || _corner != null || _feeling != null || _photos;
 
   void _toggle(_Open o) => setState(() => _open = _open == o ? _Open.none : o);
 
@@ -125,11 +127,17 @@ class _BrowsePageState extends State<BrowsePage> {
                 ),
                 _FilterChip(
                   icon: FluentIcons.emoji_16_regular,
-                  label: _mood?.label ?? 'Moods',
-                  dot: _mood?.color,
-                  active: _mood != null,
-                  open: _open == _Open.moods,
-                  onTap: () => _mood != null ? setState(() => _mood = null) : _toggle(_Open.moods),
+                  label: _corner?.label ?? _feeling ?? 'Feelings',
+                  lead: _corner != null ? FeelingBadge(_corner!.x, _corner!.y, size: 14) : null,
+                  dot: _feeling == null ? null : _wordColor(_feeling!),
+                  active: _corner != null || _feeling != null,
+                  open: _open == _Open.feelings,
+                  onTap: () => _corner != null || _feeling != null
+                      ? setState(() {
+                          _corner = null;
+                          _feeling = null;
+                        })
+                      : _toggle(_Open.feelings),
                 ),
               ],
             ),
@@ -140,6 +148,14 @@ class _BrowsePageState extends State<BrowsePage> {
         ),
       ),
     );
+  }
+
+  /// A word's colour: where it sits on the field, or where you put it.
+  Color _wordColor(String w) {
+    final p = feelingWords[w];
+    if (p != null) return feelingColor(p.$1, p.$2);
+    final f = DiaryScope.read(context).entries.map((e) => e.feeling).firstWhere((f) => f != null && f.words.contains(w), orElse: () => null);
+    return f?.color ?? Tone.sub;
   }
 
   Widget _options(DiaryStore store) {
@@ -162,17 +178,26 @@ class _BrowsePageState extends State<BrowsePage> {
               child: Text(p),
             ),
         ],
-      _Open.moods => [
-          for (final m in Mood.values)
-            if (store.entries.any((e) => e.mood == m))
+      _Open.feelings => [
+          for (final c in Corner.values)
+            if (store.entries.any((e) => e.feeling?.corner == c))
               Pill(
                 onTap: () => setState(() {
-                  _mood = m;
+                  _corner = c;
                   _open = _Open.none;
                 }),
-                padding: const EdgeInsets.only(left: 12, right: 14),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [Dot(m.color, size: 10), const SizedBox(width: 8), Text(m.label)]),
+                padding: const EdgeInsets.only(left: 11, right: 14),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [FeelingBadge(c.x, c.y, size: 16), const SizedBox(width: 8), Text(c.label)]),
               ),
+          for (final w in store.usedFeelingWords())
+            Pill(
+              onTap: () => setState(() {
+                _feeling = w;
+                _open = _Open.none;
+              }),
+              padding: const EdgeInsets.only(left: 12, right: 14),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [Dot(_wordColor(w), size: 10), const SizedBox(width: 8), Text(w)]),
+            ),
         ],
       _Open.none => const [],
     };
@@ -181,7 +206,7 @@ class _BrowsePageState extends State<BrowsePage> {
         switch (_open) {
           _Open.people => 'No one tagged yet. Add someone to an entry with “With”.',
           _Open.places => 'No places yet. Add one from the pin when you write.',
-          _ => 'No moods yet. Add one from the smiley when you write.',
+          _ => 'No feelings yet. Add one from the smiley when you write.',
         },
         style: Txt.sans(13, color: Tone.sub),
       );
@@ -190,7 +215,7 @@ class _BrowsePageState extends State<BrowsePage> {
   }
 
   List<Widget> _results(DiaryStore store) {
-    final found = store.search(query: _q.text, person: _person, place: _place, mood: _mood, photos: _photos);
+    final found = store.search(query: _q.text, person: _person, place: _place, corner: _corner, feeling: _feeling, photos: _photos);
     void open(Entry e) => Navigator.push(context, EntryPage.route(e.id));
     return [
       Text(found.isEmpty ? 'Nothing found' : found.length == 1 ? '1 entry' : '${found.length} entries', style: Txt.caps(color: Tone.amber, size: 12.5)),
@@ -330,7 +355,7 @@ class _BrowsePageState extends State<BrowsePage> {
 }
 
 class _FilterChip extends StatelessWidget {
-  const _FilterChip({required this.icon, required this.label, required this.onTap, this.active = false, this.open = false, this.dot});
+  const _FilterChip({required this.icon, required this.label, required this.onTap, this.active = false, this.open = false, this.dot, this.lead});
 
   final IconData icon;
   final String label;
@@ -338,6 +363,9 @@ class _FilterChip extends StatelessWidget {
   final bool active;
   final bool open;
   final Color? dot;
+
+  /// Shown instead of the dot or icon.
+  final Widget? lead;
 
   @override
   Widget build(BuildContext context) => Pill(
@@ -348,7 +376,7 @@ class _FilterChip extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (dot != null) Dot(dot!, size: 10) else Icon(icon, size: 16, color: active ? Tone.amber : Tone.soft),
+            if (lead != null) lead! else if (dot != null) Dot(dot!, size: 10) else Icon(icon, size: 16, color: active ? Tone.amber : Tone.soft),
             const SizedBox(width: 6),
             Text(label, style: Txt.sans(14, color: active ? Tone.amber : Tone.soft, weight: active ? FontWeight.w600 : FontWeight.w400)),
             if (active) ...[const SizedBox(width: 4), const Icon(FluentIcons.dismiss_12_regular, size: 12, color: Tone.amber)],

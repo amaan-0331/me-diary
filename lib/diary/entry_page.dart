@@ -1,6 +1,7 @@
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'feeling.dart';
 import 'model.dart';
 import 'person_page.dart';
 import 'store.dart';
@@ -94,7 +95,7 @@ class EntryPage extends StatelessWidget {
                     const SizedBox(height: 8),
                   ],
                   Text(e.date.label, style: Txt.serif(28, height: 1.2)),
-                  if (meta.isNotEmpty || e.mood != null) ...[
+                  if (meta.isNotEmpty || e.feeling != null) ...[
                     const SizedBox(height: 8),
                     Wrap(
                       spacing: 14,
@@ -102,12 +103,7 @@ class EntryPage extends StatelessWidget {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         for (final m in meta) Text(m, style: Txt.sans(13, color: Tone.sub)),
-                        if (e.mood != null)
-                          Row(mainAxisSize: MainAxisSize.min, children: [
-                            Dot(e.mood!.color, size: 7),
-                            const SizedBox(width: 6),
-                            Text(e.mood!.label, style: Txt.sans(13, color: Tone.sub)),
-                          ]),
+                        if (e.feeling != null) FeelingLabel(e.feeling!),
                       ],
                     ),
                   ],

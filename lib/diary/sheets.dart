@@ -9,14 +9,16 @@ import 'store.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-Future<T?> _sheet<T>(BuildContext context, Widget child) => showModalBottomSheet<T>(
+/// A diary bottom sheet, lifted over the keyboard.
+Future<T?> showSheet<T>(BuildContext context, Widget child) => showModalBottomSheet<T>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       builder: (context) => Padding(padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom), child: child),
     );
 
-Widget _title(String title, [String? sub]) => Padding(
+/// The serif title, and a line under it, at the top of a sheet.
+Widget sheetTitle(String title, [String? sub]) => Padding(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -31,7 +33,7 @@ Widget _title(String title, [String? sub]) => Padding(
 
 /// Pick the people an entry is about. New names can be added on the spot.
 Future<List<String>?> pickPeople(BuildContext context, List<String> selected) =>
-    _sheet(context, _PeopleSheet(selected: selected));
+    showSheet(context, _PeopleSheet(selected: selected));
 
 class _PeopleSheet extends StatefulWidget {
   const _PeopleSheet({required this.selected});
@@ -78,7 +80,7 @@ class _PeopleSheetState extends State<_PeopleSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SheetHandle(),
-          _title('Who was there?'),
+          sheetTitle('Who was there?'),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
             child: SearchField(controller: _q, hint: 'Search, or type a new name', onChanged: (_) => setState(() {})),
@@ -224,71 +226,10 @@ class ChoiceRow extends StatelessWidget {
   Widget build(BuildContext context) => _CheckRow(color: color, title: title, sub: sub, on: on, onTap: onTap);
 }
 
-// How it felt --------------------------------------------------------------
-
-/// Null when dismissed; `(null)` to clear.
-Future<(Mood?,)?> pickMood(BuildContext context, Mood? current) => _sheet(
-      context,
-      Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SheetHandle(),
-          _title('How did it feel?', 'One word is plenty.'),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
-            child: LayoutBuilder(
-              builder: (context, box) {
-                final w = (box.maxWidth - 8) / 2;
-                return Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final m in Mood.values)
-                      SizedBox(
-                        width: w,
-                        child: Material(
-                          color: m == current ? Tone.amberWash : Tone.page,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                            side: BorderSide(color: m == current ? Tone.amber : Tone.edge, width: m == current ? 1.5 : 1),
-                          ),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(14),
-                            onTap: () => Navigator.pop(context, (m,)),
-                            child: SizedBox(
-                              height: 52,
-                              child: Row(
-                                children: [
-                                  const SizedBox(width: 14),
-                                  Dot(m.color, size: 12, glow: true),
-                                  const SizedBox(width: 12),
-                                  Text(m.label, style: Txt.sans(15, weight: FontWeight.w500)),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                );
-              },
-            ),
-          ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(20, 16, 20, 16 + MediaQuery.viewPaddingOf(context).bottom),
-            child: current == null
-                ? BigButton(label: 'Cancel', primary: false, onTap: () => Navigator.pop(context))
-                : BigButton(label: 'No mood', primary: false, onTap: () => Navigator.pop(context, (null,))),
-          ),
-        ],
-      ),
-    );
-
 // Where --------------------------------------------------------------------
 
 /// Null when dismissed; `(null)` to clear.
-Future<(String?,)?> pickPlace(BuildContext context, String? current) => _sheet(context, _PlaceSheet(current: current));
+Future<(String?,)?> pickPlace(BuildContext context, String? current) => showSheet(context, _PlaceSheet(current: current));
 
 class _PlaceSheet extends StatefulWidget {
   const _PlaceSheet({this.current});
@@ -321,7 +262,7 @@ class _PlaceSheetState extends State<_PlaceSheet> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SheetHandle(),
-        _title('Where were you?'),
+        sheetTitle('Where were you?'),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
           child: Container(
@@ -375,14 +316,14 @@ class _PlaceSheetState extends State<_PlaceSheet> {
 /// Camera or gallery, then copies the photos into the diary. Returns their
 /// names in the diary's photo folder.
 Future<List<String>> addPhotos(BuildContext context) async {
-  final source = await _sheet<ImageSource>(
+  final source = await showSheet<ImageSource>(
     context,
     Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SheetHandle(),
-        _title('Add a photo'),
+        sheetTitle('Add a photo'),
         const SizedBox(height: 8),
         for (final (src, icon, label) in const [
           (ImageSource.gallery, FluentIcons.image_multiple_24_regular, 'Choose from your photos'),
