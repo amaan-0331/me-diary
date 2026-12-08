@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -13,7 +14,7 @@ import 'model.dart';
 /// file is written to a temporary name first and then swapped in, so a
 /// crash mid-write never loses what was there.
 class DiaryStore extends ChangeNotifier {
-  DiaryStore(this.dir) : saves = true;
+  DiaryStore(this.dir, {this.saves = true});
 
   /// A copy of [of] that's never written anywhere: for showing a change
   /// before it's made.
@@ -28,12 +29,14 @@ class DiaryStore extends ChangeNotifier {
   /// The diary's folder: `diary.json` and `photos/`.
   final Directory dir;
 
-  /// False for a [DiaryStore.draft].
+  /// False for a [DiaryStore.draft], and for the quick note's copy.
   final bool saves;
 
-  static Future<DiaryStore> open() async {
+  /// The diary on disk. With [saves] false it's only read: the quick note
+  /// uses one for its pickers and writes to the inbox instead.
+  static Future<DiaryStore> open({bool saves = true}) async {
     final docs = await getApplicationDocumentsDirectory();
-    final store = DiaryStore(Directory('${docs.path}/diary'));
+    final store = DiaryStore(Directory('${docs.path}/diary'), saves: saves);
     await store.load();
     return store;
   }
@@ -57,6 +60,10 @@ class DiaryStore extends ChangeNotifier {
 
   File get _file => File('${dir.path}/diary.json');
   Directory get photosDir => Directory('${dir.path}/photos');
+
+  /// Quick notes from the home screen wait here, a file each, until the
+  /// diary takes them in (see quick_note.dart).
+  Directory get inboxDir => Directory('${dir.path}/inbox');
   File photo(String name) => File('${photosDir.path}/$name');
 
   /// Newest first.
@@ -101,12 +108,14 @@ class DiaryStore extends ChangeNotifier {
       }
     }
     if (json != null) _read(json);
+    final inbox = _readInbox();
     if (!_people.any((p) => p.isYou)) {
       _people.insert(0, Person(id: 'you', name: 'You', color: youColor, group: PersonGroup.you));
     }
     _sortEntries();
     _loaded = true;
     notifyListeners();
+    if (inbox.isNotEmpty && saves) await _keep(inbox);
   }
 
   void _read(Map<String, Object?> json) {
@@ -165,6 +174,79 @@ class DiaryStore extends ChangeNotifier {
     await tmp.writeAsString(text, flush: true);
     if (_file.existsSync()) await _file.copy('${_file.path}.bak');
     await tmp.rename(_file.path);
+  }
+
+  // The quick note's inbox ---------------------------------------------
+
+  /// Puts a quick note in the inbox: its entry, and anyone added for it.
+  /// Written whole or not at all, like the diary.
+  Future<void> putInInbox(Entry e, {List<Person> people = const []}) async {
+    await inboxDir.create(recursive: true);
+    final f = File('${inboxDir.path}/${e.id}.json');
+    final tmp = File('${f.path}.tmp');
+    await tmp.writeAsString(jsonEncode({'entry': e.toJson(), 'people': [for (final p in people) p.toJson()]}), flush: true);
+    await tmp.rename(f.path);
+  }
+
+  /// Takes a quick note back out of the inbox (it was emptied).
+  void dropFromInbox(String entryId) {
+    try {
+      final f = File('${inboxDir.path}/$entryId.json');
+      if (f.existsSync()) f.deleteSync();
+    } catch (_) {}
+  }
+
+  /// Takes in quick notes saved while the diary was open. True if there
+  /// were any.
+  Future<bool> takeInbox() async {
+    if (!_loaded || !saves) return false;
+    final files = _readInbox();
+    if (files.isEmpty) return false;
+    _sortEntries();
+    await _keep(files);
+    return true;
+  }
+
+  /// Reads the inbox into the diary in memory: each note's entry (replacing
+  /// an earlier save of the same note) and the people it added. Returns the
+  /// files read.
+  List<File> _readInbox() {
+    final List<FileSystemEntity> list;
+    try {
+      if (!inboxDir.existsSync()) return const [];
+      list = inboxDir.listSync();
+    } catch (_) {
+      return const [];
+    }
+    final read = <File>[];
+    for (final f in list.whereType<File>()) {
+      if (!f.path.endsWith('.json')) continue;
+      try {
+        final j = (jsonDecode(f.readAsStringSync()) as Map).cast<String, Object?>();
+        for (final p in (j['people'] as List? ?? const [])) {
+          final person = Person.fromJson((p as Map).cast());
+          if (this.person(person.id) == null) _people.add(person);
+        }
+        final e = Entry.fromJson((j['entry']! as Map).cast());
+        _entries.removeWhere((x) => x.id == e.id);
+        _entries.add(e);
+        read.add(f);
+      } catch (e) {
+        debugPrint('Diary: could not read quick note ${f.path}: $e');
+      }
+    }
+    return read;
+  }
+
+  /// Writes the diary with the inbox's notes in it, then empties the inbox.
+  Future<void> _keep(List<File> inbox) async {
+    changed();
+    await flush();
+    for (final f in inbox) {
+      try {
+        f.deleteSync();
+      } catch (_) {}
+    }
   }
 
   /// Replaces the whole diary with [json] (from a backup).
@@ -469,11 +551,26 @@ class _DiaryScopeState extends State<DiaryScope> with WidgetsBindingObserver {
   Future<void>? _opening;
   final nav = DiaryNav();
 
+  /// The quick note asks here whether the app can take its note in
+  /// (QuickNoteActivity's "handOff").
+  static const _channel = MethodChannel('amn/diary');
+
   @override
   void initState() {
     super.initState();
     _store = widget.store;
     WidgetsBinding.instance.addObserver(this);
+    if (widget.store == null) _channel.setMethodCallHandler(_handle);
+  }
+
+  /// True if the diary is open here and took the note in; false and the
+  /// quick note takes it in itself, as nothing here holds the diary.
+  Future<Object?> _handle(MethodCall call) async {
+    if (call.method != 'inbox') return null;
+    final s = _store;
+    if (s == null || !s.loaded) return false;
+    await s.takeInbox();
+    return true;
   }
 
   Future<void> ensureOpen() => _store != null
@@ -485,10 +582,13 @@ class _DiaryScopeState extends State<DiaryScope> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) _store?.flush();
+    // A quick note left half-written (AMN was closed before it was handed over).
+    if (state == AppLifecycleState.resumed) _store?.takeInbox();
   }
 
   @override
   void dispose() {
+    if (widget.store == null) _channel.setMethodCallHandler(null);
     WidgetsBinding.instance.removeObserver(this);
     nav.dispose();
     super.dispose();

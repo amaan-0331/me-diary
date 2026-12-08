@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The "Write in diary" shortcut: the diary's pencil on its amber (Fluent UI System Icons, MIT). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#FFF0B46A"
+        android:pathData="M24,0a24,24 0,1 1,0 48a24,24 0,1 1,0 -48z" />
+    <group
+        android:translateX="13"
+        android:translateY="13"
+        android:scaleX="0.9166"
+        android:scaleY="0.9166">
+        <path
+            android:fillColor="#FF1A1208"
+            android:pathData="M20.976,3.024Q19.92,2.016 18.432,2.016Q16.944,2.016 15.888,3.024L3.936,14.976Q3.312,15.6 3.12,16.464L2.016,21.072Q1.92,21.504 2.208,21.792Q2.496,22.08 2.928,21.984L7.536,20.88Q8.4,20.688 9.024,20.064L20.976,8.112Q21.984,7.056 21.984,5.568Q21.984,4.08 20.976,3.072ZM16.944,4.128Q17.328,3.696 17.88,3.552Q18.432,3.408 18.96,3.552Q19.488,3.696 19.896,4.104Q20.304,4.512 20.448,5.04Q20.592,5.568 20.448,6.12Q20.304,6.672 19.872,7.056L19.008,7.92L16.08,4.992ZM15.024,6.048L17.952,8.976L7.92,19.008Q7.632,19.344 7.2,19.44L3.744,20.256L4.56,16.8Q4.656,16.368 4.992,16.08Z" />
+    </group>
+</vector>

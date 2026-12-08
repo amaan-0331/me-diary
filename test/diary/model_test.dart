@@ -19,6 +19,42 @@ void main() {
     expect(FuzzyDate.fromJson(const FuzzyDate.year(1999, YearPart.late).toJson()), const FuzzyDate.year(1999, YearPart.late));
   });
 
+  test('quick notes wait in the inbox until the diary takes them in', () async {
+    final dir = Directory.systemTemp.createTempSync('diary');
+    final s = await sampleStore(dir: dir);
+    await s.flush();
+    final count = s.entries.length;
+
+    // The quick note: a read-only copy of the diary, a new person, a note.
+    final quick = DiaryStore(dir, saves: false);
+    await quick.load();
+    final rania = quick.addPerson('Rania');
+    final now = DateTime(2026, 12, 8, 20, 30);
+    final note = Entry(id: DiaryStore.newId(), date: FuzzyDate.of(now), minute: 1230, written: now, text: 'Sunset', people: [rania.id], mood: Mood.calm);
+    await quick.putInInbox(note, people: [rania]);
+    // Saved again later (left for the photo picker, then Save): still one note.
+    await quick.putInInbox(note..text = 'Sunset from the balcony', people: [rania]);
+
+    // The open diary takes it in; nothing written by the read-only copy.
+    expect(await s.takeInbox(), isTrue);
+    expect(s.entries.length, count + 1);
+    expect(s.entry(note.id)!.text, 'Sunset from the balcony');
+    expect(s.person(rania.id)!.name, 'Rania');
+    expect(s.inboxDir.listSync(), isEmpty);
+    expect(await s.takeInbox(), isFalse);
+
+    // Opening the diary also takes in whatever is waiting.
+    final later = Entry(id: DiaryStore.newId(), date: FuzzyDate.of(now), written: now, text: 'Another');
+    await quick.putInInbox(later);
+    final reopened = DiaryStore(dir);
+    await reopened.load();
+    expect(reopened.entries.length, count + 2);
+    expect(reopened.inboxDir.listSync(), isEmpty);
+    final fromDisk = DiaryStore(dir);
+    await fromDisk.load();
+    expect(fromDisk.entry(later.id)?.text, 'Another');
+  });
+
   test('the diary survives a save and a reload', () async {
     final dir = Directory.systemTemp.createTempSync('diary');
     final s = await sampleStore(dir: dir);
