@@ -106,7 +106,7 @@ class _BrowsePageState extends State<BrowsePage> {
               children: [
                 _FilterChip(
                   icon: FluentIcons.people_16_regular,
-                  label: person?.name ?? 'People',
+                  label: person?.called ?? 'People',
                   dot: person?.color,
                   active: person != null,
                   open: _open == _Open.people,

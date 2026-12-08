@@ -226,7 +226,7 @@ LinesData _build(DiaryStore store, List<Connection> extra, double nowT) {
     if (end != null && end < start) end = start;
     lines[p.id] = LinePerson(
       id: p.id,
-      name: p.name,
+      name: p.called,
       color: p.color,
       start: start,
       end: end,

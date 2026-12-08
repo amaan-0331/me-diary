@@ -246,6 +246,7 @@ class _AssistantPageState extends State<AssistantPage> {
           _Row(
             color: colorOf(p),
             title: p.name,
+            aka: p.nickname,
             sub: [p.summary, if (p.sameName) 'same name as someone already here'].where((s) => s.isNotEmpty).join(' · '),
           ),
       ],
@@ -300,10 +301,11 @@ class _Step extends StatelessWidget {
 }
 
 class _Row extends StatelessWidget {
-  const _Row({required this.color, required this.title, required this.sub});
+  const _Row({required this.color, required this.title, this.aka, required this.sub});
 
   final Color color;
   final String title;
+  final String? aka;
   final String sub;
 
   @override

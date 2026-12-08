@@ -53,7 +53,7 @@ class _PeoplePageState extends State<PeoplePage> {
     }
     final data = _data!;
     final q = _q.text.trim().toLowerCase();
-    final shown = [for (final p in store.people) if (q.isEmpty || p.name.toLowerCase().contains(q)) p];
+    final shown = [for (final p in store.people) if (q.isEmpty || p.matches(q)) p];
     final groups = <PersonGroup, List<Person>>{};
     for (final p in shown) {
       (groups[p.group] ??= []).add(p);
@@ -172,7 +172,7 @@ class _PersonRow extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(person.name.isEmpty ? 'Someone new' : person.name, style: Txt.sans(15, weight: FontWeight.w500)),
+                    NameAka(person.name.isEmpty ? 'Someone new' : person.name, person.nickname),
                     const SizedBox(height: 1),
                     Text(sub, style: Txt.sans(12, color: Tone.sub)),
                   ],

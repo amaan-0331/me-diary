@@ -120,6 +120,32 @@ Let me know if you want to add more.''';
     expect(s.relationToYou(id('Khalid')), 'Your aunt or uncle');
   });
 
+  test('nicknames go out with the instructions and come back in replies', () {
+    s.putPerson(s.person(id('Layla'))!..setNickname('Lulu'));
+    expect(assistantInstructions(s), contains('"nickname": "Lulu"'));
+
+    final reply = '''
+{
+  "people": [
+    { "id": "${id('Mom')}", "name": "Mom", "nickname": "Mama", "group": "family" },
+    { "id": "${id('Layla')}", "name": "Layla", "group": "family" },
+    { "id": "zainab", "name": "Zainab", "nickname": "Zaiii", "group": "friend", "met": 2015 },
+    { "id": "omar", "name": "Omar", "nickname": "Omar", "group": "friend", "met": 2016 }
+  ],
+  "connections": [
+    { "kind": "friend", "a": "Lulu", "b": "Zaiii", "since": 2015 }
+  ]
+}''';
+    final r = readReply(s, reply, now: now);
+    expect([for (final p in r.changed) '${p.name}: ${p.changes.join(', ')}'], ['Mom: Called Mama'], reason: 'Layla keeps Lulu when the reply leaves it out');
+    expect([for (final p in r.added) '${p.name}/${p.nickname}'], ['Zainab/Zaiii', 'Omar/null']);
+    expect(r.links.where((l) => {l.a, l.b}.containsAll({id('Layla'), 'zainab'})), hasLength(1), reason: 'connections can name people by nickname');
+    r.applyTo(s);
+    expect(s.person(id('Zainab'))!.called, 'Zaiii');
+    expect(s.person(id('Mom'))!.called, 'Mama');
+    expect(s.person(id('Layla'))!.nickname, 'Lulu');
+  });
+
   test('what can’t be used is left out and said why', () {
     const reply = '''
 {

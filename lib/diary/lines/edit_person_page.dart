@@ -33,6 +33,7 @@ class EditPersonPage extends StatefulWidget {
 class _EditPersonPageState extends State<EditPersonPage> {
   late final DiaryStore _store;
   late final TextEditingController _name;
+  late final TextEditingController _nick;
   Timer? _naming;
   bool _left = false;
 
@@ -41,6 +42,7 @@ class _EditPersonPageState extends State<EditPersonPage> {
     super.initState();
     _store = DiaryScope.read(context);
     _name = TextEditingController(text: _store.person(widget.id)?.name ?? '');
+    _nick = TextEditingController(text: _store.person(widget.id)?.nickname ?? '');
   }
 
   @override
@@ -48,6 +50,7 @@ class _EditPersonPageState extends State<EditPersonPage> {
     _saveName();
     if (!_left) scheduleMicrotask(_leave);
     _name.dispose();
+    _nick.dispose();
     super.dispose();
   }
 
@@ -55,7 +58,15 @@ class _EditPersonPageState extends State<EditPersonPage> {
     if (_left) return;
     _left = true;
     final p = _store.person(widget.id);
-    if (p != null && widget.isNew && p.name.trim().isEmpty) _store.deletePerson(p.id);
+    if (p == null || p.name.trim().isNotEmpty) return;
+    if (p.nickname case final nick?) {
+      // Only a nickname given: it's the name you know them by.
+      _store.putPerson(p
+        ..name = nick
+        ..nickname = null);
+    } else if (widget.isNew) {
+      _store.deletePerson(p.id);
+    }
   }
 
   Person? get _p => _store.person(widget.id);
@@ -70,10 +81,13 @@ class _EditPersonPageState extends State<EditPersonPage> {
   void _saveName() {
     _naming?.cancel();
     _naming = null;
-    final p = _p, v = _name.text.trim();
-    if (p == null || p.name == v) return;
-    p.name = v;
-    _store.putPerson(p);
+    final p = _p;
+    if (p == null) return;
+    final had = (p.name, p.nickname);
+    p
+      ..name = _name.text.trim()
+      ..setNickname(_nick.text);
+    if ((p.name, p.nickname) != had) _store.putPerson(p);
   }
 
   void _update(void Function(Person p) f) {
@@ -151,7 +165,7 @@ class _EditPersonPageState extends State<EditPersonPage> {
   }
 
   Future<void> _connectionMenu(Person p, Connection c, Person other) async {
-    final pair = '${_nameOr(p)} & ${other.isYou ? 'you' : other.name}';
+    final pair = '${_nameOr(p)} & ${other.isYou ? 'you' : other.called}';
     final spans = c.kind != Kind.parent;
     final choice = await showModalBottomSheet<String>(
       context: context,
@@ -223,7 +237,7 @@ class _EditPersonPageState extends State<EditPersonPage> {
     if (mounted) Navigator.pop(context);
   }
 
-  static String _nameOr(Person p) => p.isYou ? 'you' : (p.name.trim().isEmpty ? 'them' : p.name.trim());
+  static String _nameOr(Person p) => p.isYou ? 'you' : (p.called.trim().isEmpty ? 'them' : p.called.trim());
 
   @override
   Widget build(BuildContext context) {
@@ -275,6 +289,29 @@ class _EditPersonPageState extends State<EditPersonPage> {
                       ),
                     ),
                   ),
+                  if (!p.isYou) ...[
+                    const SizedBox(height: 16),
+                    _FieldLabel('What you call them'),
+                    Container(
+                      height: 46,
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      decoration: BoxDecoration(color: Tone.page, borderRadius: BorderRadius.circular(14), border: Border.all(color: Tone.edge)),
+                      child: Center(
+                        child: TextField(
+                          controller: _nick,
+                          textCapitalization: TextCapitalization.words,
+                          style: Txt.sans(15),
+                          decoration: InputDecoration(isDense: true, hintText: 'A nickname, if you have one', hintStyle: Txt.sans(15, color: Tone.faint)),
+                          onChanged: _nameChanged,
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text('Shown on their line and wherever you’ve written about them. Their full name stays on their page and in lists.',
+                          style: Txt.sans(12, color: Tone.faint, height: 1.4)),
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   _FieldLabel('Line colour'),
                   Wrap(
@@ -485,7 +522,7 @@ class _ConnectionRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = connection;
     final iAmA = c.a == me.id;
-    final name = other.isYou ? 'You' : other.name;
+    final name = other.isYou ? 'You' : other.called;
     final (text, glyph) = switch (c.kind) {
       Kind.partner => ('Partner of $name', ConnectionGlyph.partner(me.color, other.color)),
       Kind.parent => iAmA

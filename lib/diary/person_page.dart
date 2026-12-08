@@ -41,7 +41,7 @@ class PersonPage extends StatelessWidget {
       if (p.isYou) 'That’s you' else store.describe(p),
       if (p.left == null) there else '${line.start.floor()}–${end.floor()}',
     ].join(' · ');
-    final he = p.isYou ? 'you' : p.name;
+    final he = p.isYou ? 'you' : p.called;
     return Scaffold(
       body: SafeArea(
         child: Column(
@@ -82,6 +82,7 @@ class PersonPage extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(p.name, style: Txt.serif(30, height: 1.1)),
+                            if (p.nickname case final nick?) Text('“$nick”', style: Txt.serif(17, color: p.color, height: 1.3)),
                             const SizedBox(height: 4),
                             Text(sub, style: Txt.sans(14, color: Tone.sub)),
                           ],
@@ -121,7 +122,7 @@ class PersonPage extends StatelessWidget {
                   const SizedBox(height: 20),
                   BigButton(
                     icon: FluentIcons.edit_20_regular,
-                    label: p.isYou ? 'Write something' : 'Write about ${p.name}',
+                    label: p.isYou ? 'Write something' : 'Write about ${p.called}',
                     onTap: () => Navigator.push(context, WritePage.route(withPerson: p.isYou ? null : id)),
                   ),
                   const SizedBox(height: 20),
@@ -145,7 +146,7 @@ class PersonPage extends StatelessWidget {
                       decoration: const BoxDecoration(border: Border(top: BorderSide(color: Tone.rule))),
                       padding: const EdgeInsets.symmetric(vertical: 14),
                       child: Text(
-                        p.isYou ? 'Nothing yet.' : 'Nothing written with $he yet. Tag ${p.name} in an entry and it shows up here, and on their line.',
+                        p.isYou ? 'Nothing yet.' : 'Nothing written with $he yet. Tag ${p.called} in an entry and it shows up here, and on their line.',
                         style: Txt.sans(14, color: Tone.sub, height: 1.5),
                       ),
                     ),

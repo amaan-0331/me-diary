@@ -67,12 +67,12 @@ class _PeopleSheetState extends State<_PeopleSheet> {
   Widget build(BuildContext context) {
     final store = DiaryScope.of(context);
     final q = _q.text.trim().toLowerCase();
-    final people = [for (final p in store.people) if (!p.isYou && (q.isEmpty || p.name.toLowerCase().contains(q))) p]
+    final people = [for (final p in store.people) if (!p.isYou && (q.isEmpty || p.matches(q))) p]
       ..sort((a, b) {
         final c = (_on.contains(b.id) ? 1 : 0) - (_on.contains(a.id) ? 1 : 0);
         return c != 0 ? c : store.entriesWith(b.id).length.compareTo(store.entriesWith(a.id).length);
       });
-    final exact = store.people.any((p) => p.name.toLowerCase() == q);
+    final exact = store.people.any((p) => p.isNamed(q));
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .8),
       child: Column(
@@ -98,6 +98,7 @@ class _PeopleSheetState extends State<_PeopleSheet> {
                   _CheckRow(
                     color: p.color,
                     title: p.name,
+                    aka: p.nickname,
                     sub: store.describe(p),
                     on: _on.contains(p.id),
                     onTap: () => setState(() => _on.contains(p.id) ? _on.remove(p.id) : _on.add(p.id)),
@@ -159,10 +160,13 @@ class _NewPersonRow extends StatelessWidget {
 }
 
 class _CheckRow extends StatelessWidget {
-  const _CheckRow({required this.color, required this.title, this.sub, required this.on, required this.onTap});
+  const _CheckRow({required this.color, required this.title, this.aka, this.sub, required this.on, required this.onTap});
 
   final Color color;
   final String title;
+
+  /// A nickname, shown faintly after [title].
+  final String? aka;
   final String? sub;
   final bool on;
   final VoidCallback onTap;
@@ -188,7 +192,7 @@ class _CheckRow extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(title, style: Txt.sans(15, weight: FontWeight.w500)),
+                        NameAka(title, aka),
                         if (sub != null) Text(sub!, style: Txt.sans(12, color: Tone.sub)),
                       ],
                     ),
@@ -214,16 +218,17 @@ class _CheckRow extends StatelessWidget {
 /// A row to choose one thing in a list, with a tick: used for people in
 /// "Add a connection" too.
 class ChoiceRow extends StatelessWidget {
-  const ChoiceRow({super.key, required this.color, required this.title, this.sub, required this.on, required this.onTap});
+  const ChoiceRow({super.key, required this.color, required this.title, this.aka, this.sub, required this.on, required this.onTap});
 
   final Color color;
   final String title;
+  final String? aka;
   final String? sub;
   final bool on;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => _CheckRow(color: color, title: title, sub: sub, on: on, onTap: onTap);
+  Widget build(BuildContext context) => _CheckRow(color: color, title: title, aka: aka, sub: sub, on: on, onTap: onTap);
 }
 
 // Where --------------------------------------------------------------------

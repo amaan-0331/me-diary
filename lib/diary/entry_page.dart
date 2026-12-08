@@ -158,10 +158,10 @@ class _OnTheirLine extends StatelessWidget {
     final all = store.entriesWith(first.id).reversed.toList();
     final n = all.indexWhere((x) => x.id == entry.id) + 1;
     final names = people.length == 1
-        ? '${first.name}’s line'
+        ? '${first.called}’s line'
         : people.length == 2
-            ? '${people[0].name} & ${people[1].name}’s lines'
-            : '${first.name}’s and ${people.length - 1} other lines';
+            ? '${people[0].called} & ${people[1].called}’s lines'
+            : '${first.called}’s and ${people.length - 1} other lines';
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
       child: Material(
@@ -207,7 +207,7 @@ class _OnTheirLine extends StatelessWidget {
                     children: [
                       Text('On $names', style: Txt.sans(14, weight: FontWeight.w600)),
                       const SizedBox(height: 2),
-                      Text('Memory $n with ${first.name} · see it in Lines', style: Txt.sans(13, color: Tone.sub)),
+                      Text('Memory $n with ${first.called} · see it in Lines', style: Txt.sans(13, color: Tone.sub)),
                     ],
                   ),
                 ),

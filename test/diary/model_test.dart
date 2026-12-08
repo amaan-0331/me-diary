@@ -88,6 +88,29 @@ void main() {
     expect(const Feeling(.6, .6).label, 'Bright');
   });
 
+  test('a nickname: what you call someone, beside their name', () async {
+    final s = await sampleStore();
+    final layla = s.people.firstWhere((p) => p.name == 'Layla');
+    expect(layla.called, 'Layla', reason: 'no nickname: their name');
+
+    layla.setNickname('  Lulu ');
+    s.putPerson(layla);
+    expect(layla.called, 'Lulu');
+    expect(Person.fromJson(layla.toJson()).nickname, 'Lulu');
+    expect(s.describe(s.you), 'With Lulu since 2023');
+    expect(layla.matches('lul') && layla.matches('lay'), isTrue);
+    expect(layla.isNamed('lulu') && layla.isNamed('layla') && !layla.isNamed('lu'), isTrue);
+    expect(s.search(query: 'lulu'), s.search(person: layla.id), reason: 'entries are found by either name');
+    expect(buildLines(s).byId[layla.id]!.name, 'Lulu', reason: 'their line says what you call them');
+
+    // Empty, or just their name again, is no nickname.
+    layla.setNickname('layla');
+    expect(layla.nickname, isNull);
+    layla.setNickname(' ');
+    expect(layla.nickname, isNull);
+    expect(layla.toJson().containsKey('nickname'), isFalse);
+  });
+
   test('relations to you are worked out from connections', () async {
     final s = await sampleStore();
     String? rel(String name) => s.relationToYou(s.people.firstWhere((p) => p.name == name).id);

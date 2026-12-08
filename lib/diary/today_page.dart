@@ -238,7 +238,7 @@ class _OnThisDay extends StatelessWidget {
                 const SizedBox(height: 10),
                 Wrap(spacing: 12, children: [
                   for (final p in people)
-                    Row(mainAxisSize: MainAxisSize.min, children: [Dot(p.color), const SizedBox(width: 6), Text(p.name, style: Txt.sans(13, color: Tone.sub))]),
+                    Row(mainAxisSize: MainAxisSize.min, children: [Dot(p.color), const SizedBox(width: 6), Text(p.called, style: Txt.sans(13, color: Tone.sub))]),
                 ]),
               ],
             ],

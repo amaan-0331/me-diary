@@ -453,7 +453,7 @@ class DiaryStore extends ChangeNotifier {
       ]..sort((x, y) => (x.$1.since?.t ?? 0).compareTo(y.$1.since?.t ?? 0));
       if (now.isNotEmpty) {
         final (c, o) = now.last;
-        return 'With ${o.name}${c.since != null ? ' since ${c.since!.year}' : ''}';
+        return 'With ${o.called}${c.since != null ? ' since ${c.since!.year}' : ''}';
       }
       return 'That’s you';
     }
@@ -512,7 +512,7 @@ class DiaryStore extends ChangeNotifier {
   /// is where on the feeling field; [feeling] one of its words.
   List<Entry> search({String query = '', String? person, String? place, Corner? corner, String? feeling, bool photos = false}) {
     final words = query.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
-    final names = {for (final p in _people) p.id: p.name.toLowerCase()};
+    final byId = {for (final p in _people) p.id: p};
     return [
       for (final e in _entries)
         if ((person == null || e.people.contains(person)) &&
@@ -525,7 +525,7 @@ class DiaryStore extends ChangeNotifier {
               if ((e.place ?? '').toLowerCase().contains(w)) return true;
               if (e.feeling?.words.any((f) => f.toLowerCase().contains(w)) ?? false) return true;
               if (e.date.label.toLowerCase().contains(w)) return true;
-              return e.people.any((id) => (names[id] ?? '').contains(w));
+              return e.people.any((id) => byId[id]?.matches(w) ?? false);
             }))
           e,
     ];

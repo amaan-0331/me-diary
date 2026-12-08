@@ -28,6 +28,7 @@ String assistantInstructions(DiaryStore store) {
         {
           'id': p.id,
           'name': p.name,
+          if (p.nickname != null) 'nickname': p.nickname,
           'group': p.group.name,
           if (p.since != null) (p.sinceWord == 'Born' ? 'born' : 'met'): replyDate(p.since!),
           if (p.left == Left.passed) 'died': p.leftAt == null ? true : replyDate(p.leftAt!),
@@ -114,7 +115,7 @@ bool _inFuture(FuzzyDate d, DateTime now) => DateTime(d.year, d.month ?? 1, d.da
 
 /// Someone in the reply: new, or already on your lines with changes.
 class ReplyPerson {
-  ReplyPerson({required this.key, this.existing, required this.name, required this.group, this.since, this.left, this.leftAt, this.color});
+  ReplyPerson({required this.key, this.existing, required this.name, this.nickname, required this.group, this.since, this.left, this.leftAt, this.color});
 
   /// What the reply calls them, for its connections.
   final String key;
@@ -122,6 +123,7 @@ class ReplyPerson {
   /// Their id, when they're already on your lines.
   final String? existing;
   final String name;
+  final String? nickname;
   final PersonGroup group;
   final FuzzyDate? since;
   final Left? left;
@@ -212,6 +214,7 @@ class AssistantReply {
         if (had == null) continue;
         p = had
           ..name = r.name
+          ..setNickname(r.nickname)
           ..group = r.group
           ..since = r.since
           ..left = r.left
@@ -220,9 +223,10 @@ class AssistantReply {
         store.putPerson(p);
       } else {
         p = store.addPerson(r.name, group: r.group, color: r.color, since: r.since)
+          ..setNickname(r.nickname)
           ..left = r.left
           ..leftAt = r.leftAt;
-        if (r.left != null) store.putPerson(p);
+        if (r.left != null || p.nickname != null) store.putPerson(p);
       }
       ids[r.key] = p.id;
       touched.add(p.id);
@@ -315,7 +319,9 @@ AssistantReply readReply(DiaryStore store, String text, {DateTime? now}) {
   final keys = <String, ReplyPerson>{};
   final byName = <String, List<Person>>{};
   for (final p in store.people) {
-    (byName[p.name.trim().toLowerCase()] ??= []).add(p);
+    for (final n in {p.name.trim().toLowerCase(), if (p.nickname != null) p.nickname!.trim().toLowerCase()}) {
+      (byName[n] ??= []).add(p);
+    }
   }
   for (final (i, raw) in rawPeople.indexed) {
     final k = key(raw['id']).isEmpty ? '#$i' : key(raw['id']);
@@ -358,11 +364,14 @@ AssistantReply readReply(DiaryStore store, String text, {DateTime? now}) {
             : null;
     final leftAt = left == null ? null : date(left == Left.passed ? died : drifted, left == Left.passed ? 'When $name passed away' : 'When you and $name drifted apart');
     final color = _color(raw['color']);
+    // Someone already there keeps a nickname the reply doesn't mention.
+    final nick = raw.containsKey('nickname') ? clean(raw['nickname']) : (had?.nickname ?? '');
 
     final r = ReplyPerson(
       key: k,
       existing: had?.id,
       name: name,
+      nickname: nick.isEmpty || nick.toLowerCase() == name.toLowerCase() ? null : nick,
       group: group,
       // Someone already there keeps what the reply doesn't mention.
       since: had != null && !raw.containsKey('born') && !raw.containsKey('met') && !raw.containsKey('since') ? had.since : since,
@@ -376,6 +385,7 @@ AssistantReply readReply(DiaryStore store, String text, {DateTime? now}) {
     );
     if (had != null) {
       if (r.name != had.name) r.changes.add('Name: ${r.name}');
+      if (r.nickname != had.nickname) r.changes.add(r.nickname == null ? 'No nickname' : 'Called ${r.nickname}');
       if (r.group != had.group) r.changes.add('Now in ${r.group.title}');
       if (r.since != had.since) r.changes.add(r.since == null ? 'No start date' : '${r.group == PersonGroup.family ? 'Born' : 'Met'} ${r.since!.label}');
       if (r.left != had.left || r.leftAt != had.leftAt) {
@@ -388,7 +398,7 @@ AssistantReply readReply(DiaryStore store, String text, {DateTime? now}) {
       keys[k] = r;
       if (r.changes.isNotEmpty) people.add(r);
     } else {
-      r.sameName = byName.containsKey(name.toLowerCase());
+      r.sameName = byName.containsKey(name.toLowerCase()) || (r.nickname != null && byName.containsKey(r.nickname!.toLowerCase()));
       keys[k] = r;
       people.add(r);
     }
@@ -404,7 +414,7 @@ AssistantReply readReply(DiaryStore store, String text, {DateTime? now}) {
     if (keys.containsKey(k)) return k;
     if (store.person(k) != null) return k;
     final lower = k.toLowerCase();
-    final inReply = [for (final r in keys.values) if (r.name.toLowerCase() == lower) r.key];
+    final inReply = [for (final r in keys.values) if (r.name.toLowerCase() == lower || r.nickname?.toLowerCase() == lower) r.key];
     if (inReply.length == 1) return inReply.single;
     final there = byName[lower];
     if (inReply.isEmpty && there != null && there.length == 1) return there.single.isYou ? 'you' : there.single.id;
@@ -527,7 +537,7 @@ AMN keeps everything on my phone. You can't add anything to it yourself: you wri
    - children;
    - friends: when we met, and when we drifted apart if we did;
    - anyone else with a place in my story (a teacher, a mentor, a neighbour).
-4. For each person, ask what I call them (that's the name on their line: "Mum", "Nana" or a first name), when they were born, and if they have passed away, when.
+4. For each person, ask their name and, if I call them something else, what (a nickname like "Yus", or "Mum"). Either one alone is fine. Then ask when they were born, and if they have passed away, when.
 5. Never invent a date, and never make one more exact than I gave it. "Sometime in 2003" is `2003`; "early 2003" is `"early 2003"`; "around 2003" is `"around 2003"`. Leave out a date I don't know.
 6. Ask twice for one kind of date: when I met a friend, and when I got together with a partner. Without it, a friend's line has nowhere to start. If I'm unsure, ask for my best guess at the year and say why; the guess is mine to make, not yours.
 7. Before writing the file, read back a short list of everyone with their dates and ask if anything is wrong or missing.
@@ -549,7 +559,7 @@ An example, for a made-up person:
     { "id": "dad", "name": "Dad", "group": "family", "born": 1962, "died": "2020-11" },
     { "id": "nana", "name": "Nana", "group": "family", "born": 1941, "died": 2015 },
     { "id": "idris", "name": "Idris", "group": "family", "born": "1997-02-14" },
-    { "id": "yusuf", "name": "Yusuf", "group": "family", "born": 1993 },
+    { "id": "yusuf", "name": "Yusuf", "nickname": "Yus", "group": "family", "born": 1993 },
     { "id": "maya", "name": "Maya", "group": "family", "born": "2022-05-30" },
     { "id": "hana", "name": "Hana", "group": "friend", "met": 2006 },
     { "id": "theo", "name": "Theo", "group": "friend", "met": "early 2012", "drifted": 2018 },
@@ -578,7 +588,8 @@ An example, for a made-up person:
 - `you`: my `name` and when I was `born`. I'm `"you"` wherever a connection names me.
 - `people`: everyone else.
   - `id`: a short key of your own (`"mum"`, `"theo"`), different for each person, used by the connections. For someone already on my lines, use the `id` listed below.
-  - `name`: what I call them. Up to 80 characters.
+  - `name`: their name ("Yusuf"), or what I call them if that's all I give ("Mum"). Up to 80 characters.
+  - `nickname`: what I call them, only when it's different from `name` ("Yus"). AMN puts it on their line and on my diary entries. Optional; for someone already on my lines, leaving it out keeps the one they have.
   - `group`: `"family"` (relatives, partners, children), `"friend"`, or `"other"` (teachers, colleagues, neighbours…).
   - `born` for family, `met` for friends and others: where their line starts.
   - `died`, for someone who has passed away; `drifted`, for someone I lost touch with. Their line ends there. Leave both out for someone who is still in my life.

@@ -57,10 +57,10 @@ class _AddConnectionPageState extends State<AddConnectionPage> {
     super.dispose();
   }
 
-  String _subj(Person p) => p.isYou ? 'You' : (p.name.isEmpty ? 'They' : p.name);
+  String _subj(Person p) => p.isYou ? 'You' : (p.called.isEmpty ? 'They' : p.called);
   String _poss(Person? p, {bool start = false}) =>
-      p == null ? (_newName == null ? 'their' : '$_newName’s') : p.isYou ? (start ? 'Your' : 'your') : '${p.name.isEmpty ? 'their' : p.name}’s';
-  String _name(Person? p) => p == null ? (_newName ?? 'them') : p.isYou ? 'you' : p.name;
+      p == null ? (_newName == null ? 'their' : '$_newName’s') : p.isYou ? (start ? 'Your' : 'your') : '${p.called.isEmpty ? 'their' : p.called}’s';
+  String _name(Person? p) => p == null ? (_newName ?? 'them') : p.isYou ? 'you' : p.called;
 
   /// What "Add" will save: the connection you described, the implied ones
   /// that are ticked, and, for siblings, the parents they'll share. A
@@ -242,7 +242,7 @@ class _AddConnectionPageState extends State<AddConnectionPage> {
                   RoundButton(icon: FluentIcons.arrow_left_24_regular, label: 'Back a step', onTap: () => setState(() => _step--)),
                 Expanded(
                   child: Text(
-                    'New connection for ${me.isYou ? 'you' : me.name}',
+                    'New connection for ${me.isYou ? 'you' : me.called}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Txt.sans(14, color: Tone.sub, weight: FontWeight.w600),
@@ -308,9 +308,9 @@ class _AddConnectionPageState extends State<AddConnectionPage> {
     final q = _q.text.trim().toLowerCase();
     final cands = [
       for (final p in store.people)
-        if (p.id != me.id && !connected.contains(p.id) && p.name.isNotEmpty && (q.isEmpty || p.name.toLowerCase().contains(q))) p,
+        if (p.id != me.id && !connected.contains(p.id) && p.name.isNotEmpty && (q.isEmpty || p.matches(q))) p,
     ];
-    final exact = store.people.any((p) => p.name.toLowerCase() == q);
+    final exact = store.people.any((p) => p.isNamed(q));
     return [
       SearchField(controller: _q, hint: 'Search, or type a new name', onChanged: (_) => setState(() {})),
       const SizedBox(height: 14),
@@ -328,7 +328,7 @@ class _AddConnectionPageState extends State<AddConnectionPage> {
         ),
       Padding(
         padding: const EdgeInsets.only(top: 4, bottom: 4),
-        child: Text('NOT YET CONNECTED TO ${(me.isYou ? 'you' : me.name).toUpperCase()}', style: Txt.caps(color: Tone.faint, size: 12)),
+        child: Text('NOT YET CONNECTED TO ${(me.isYou ? 'you' : me.called).toUpperCase()}', style: Txt.caps(color: Tone.faint, size: 12)),
       ),
       for (final p in cands)
         Padding(
@@ -336,6 +336,7 @@ class _AddConnectionPageState extends State<AddConnectionPage> {
           child: ChoiceRow(
             color: p.color,
             title: p.isYou ? 'You' : p.name,
+            aka: p.isYou ? null : p.nickname,
             sub: store.describe(p),
             on: _who == p.id,
             onTap: () => setState(() {
@@ -452,7 +453,7 @@ class _AddConnectionPageState extends State<AddConnectionPage> {
       _Rel.friend => 'friend',
       _Rel.other => _label.text.trim(),
     };
-    final title = through ? '${_subj(me)} and $w, siblings' : '${me.isYou ? 'You' : me.name}, $relName of $w';
+    final title = through ? '${_subj(me)} and $w, siblings' : '${me.isYou ? 'You' : me.called}, $relName of $w';
     final effect = switch (rel) {
       _ when through => 'Through ${_names(store, plan.shared)}${plan.adding.isEmpty ? ', already' : ''}',
       _Rel.partner => 'Their lines will twine together',

@@ -159,8 +159,10 @@ void main() {
     await _shot(t, '08-people');
 
     await open(t, EditPersonPage.route(id('Mom')));
-    expect(find.text('Partner of Dad'), findsOneWidget);
+    expect(find.text('What you call them'), findsOneWidget);
     await _shot(t, '09-edit');
+    await t.scrollUntilVisible(find.text('Partner of Dad'), 200, scrollable: find.ancestor(of: find.text('Line colour'), matching: find.byType(Scrollable)).first);
+    expect(find.text('Partner of Dad'), findsOneWidget);
 
     await open(t, AddConnectionPage.route(id('Mom')));
     await t.tap(find.text('Grandpa'));
@@ -305,6 +307,7 @@ void main() {
     await t.pump(const Duration(milliseconds: 600));
     await _shot(t, '28-left-sheet');
     await close();
+    await t.scrollUntilVisible(find.text('Partner of Dad'), 200, scrollable: find.ancestor(of: find.text('Line colour'), matching: find.byType(Scrollable)).first);
     await t.tap(find.text('Partner of Dad'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 600));

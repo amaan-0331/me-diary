@@ -168,6 +168,27 @@ class Pill extends StatelessWidget {
       );
 }
 
+/// Someone's name in a list, with what you call them after it, faintly:
+/// "Zainab  Zaiii". Lists are where you look people up, so they lead with
+/// the proper name.
+class NameAka extends StatelessWidget {
+  const NameAka(this.name, this.aka, {super.key});
+
+  final String name;
+  final String? aka;
+
+  @override
+  Widget build(BuildContext context) => Text.rich(
+        TextSpan(children: [
+          TextSpan(text: name),
+          if (aka != null) TextSpan(text: '  $aka', style: Txt.sans(14, color: Tone.sub, weight: FontWeight.w400)),
+        ]),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: Txt.sans(15, weight: FontWeight.w500),
+      );
+}
+
 class PersonChip extends StatelessWidget {
   const PersonChip(this.person, {super.key, this.onTap, this.onRemove});
 
@@ -184,7 +205,7 @@ class PersonChip extends StatelessWidget {
           children: [
             Dot(person.color, size: 10),
             const SizedBox(width: 8),
-            Text(person.name),
+            Text(person.called),
             if (onRemove != null)
               InkResponse(
                 onTap: onRemove,
@@ -371,7 +392,7 @@ class EntryTile extends StatelessWidget {
               runSpacing: 4,
               children: [
                 for (final p in people)
-                  Row(mainAxisSize: MainAxisSize.min, children: [Dot(p.color), const SizedBox(width: 6), Text(p.name, style: Txt.sans(13, color: Tone.sub))]),
+                  Row(mainAxisSize: MainAxisSize.min, children: [Dot(p.color), const SizedBox(width: 6), Text(p.called, style: Txt.sans(13, color: Tone.sub))]),
               ],
             ),
           ),
