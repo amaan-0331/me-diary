@@ -349,7 +349,7 @@ class _PlaceSheetState extends State<_PlaceSheet> {
         if (places.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-            child: Wrap(spacing: 8, runSpacing: 8, children: [for (final p in places) Pill(onTap: () => _done(p), child: Text(p))]),
+            child: Wrap(spacing: 8, runSpacing: 8, children: [for (final p in places) Pill(filled: false, onTap: () => _done(p), child: Text(p))]),
           ),
         Padding(
           padding: EdgeInsets.fromLTRB(20, 18, 20, 16 + MediaQuery.viewPaddingOf(context).bottom),

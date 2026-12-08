@@ -38,11 +38,14 @@ Future<DiaryStore> sampleStore({Directory? dir}) async {
   s.connect(you.id, imran.id, Kind.friend);
   s.connect(you.id, zara.id, Kind.friend);
   var n = 0;
+  // Recent entries follow today's date, so Today and "On this day" always have something.
+  final today = DateTime.now();
+  FuzzyDate daysAgo(int d) => FuzzyDate.of(DateTime(today.year, today.month, today.day - d));
   void write(FuzzyDate d, String text, List<Person> who, {int? minute, String? place, Mood? mood}) => s.putEntry(Entry(
         id: 'e${n++}',
         date: d,
         minute: minute,
-        written: DateTime(2026, 12, 7, 12, n),
+        written: DateTime(today.year, today.month, today.day, 12, n),
         text: text,
         people: [for (final p in who) p.id],
         place: place,
@@ -56,10 +59,10 @@ Future<DiaryStore> sampleStore({Directory? dir}) async {
   write(const FuzzyDate.month(2016, 8), 'Met Zara at the library quiz night. We lost, badly.', [zara]);
   write(const FuzzyDate.month(2023, 2), 'Layla said yes. I forgot my own phone number for an hour.', [layla], mood: Mood.joyful);
   write(const FuzzyDate.month(2023, 8), 'Results day. Dad pretended not to be nervous.', [dad]);
-  write(const FuzzyDate.day(2025, 12, 7), 'First night in the new flat. Nothing unpacked except the kettle, and somehow that was enough.', [mom], minute: 22 * 60 + 5, place: 'The new flat');
-  write(const FuzzyDate.day(2026, 12, 4), 'Finally fixed the clock widget. Sat with tea for ten minutes just watching it tick.', [], minute: 19 * 60 + 40, mood: Mood.calm);
-  write(const FuzzyDate.day(2026, 12, 6), 'Long walk with Zara after work. She moves to Melbourne in March and I keep pretending it’s further off than it is.', [zara], minute: 22 * 60 + 12, mood: Mood.low);
-  write(const FuzzyDate.day(2026, 12, 7), 'Dinner at Nana’s. She made the lentil soup again and told the story about the radio for the fourth time this year. I didn’t mind at all.', [nana], minute: 21 * 60 + 41, place: 'Nana’s house', mood: Mood.grateful);
+  write(FuzzyDate.of(DateTime(today.year - 1, today.month, today.day)), 'First night in the new flat. Nothing unpacked except the kettle, and somehow that was enough.', [mom], minute: 22 * 60 + 5, place: 'The new flat');
+  write(daysAgo(3), 'Finally fixed the clock widget. Sat with tea for ten minutes just watching it tick.', [], minute: 19 * 60 + 40, mood: Mood.calm);
+  write(daysAgo(1), 'Long walk with Zara after work. She moves to Melbourne in March and I keep pretending it’s further off than it is.', [zara], minute: 22 * 60 + 12, mood: Mood.low);
+  write(daysAgo(0), 'Dinner at Nana’s. She made the lentil soup again and told the story about the radio for the fourth time this year. I didn’t mind at all.', [nana], minute: 21 * 60 + 41, place: 'Nana’s house', mood: Mood.grateful);
   await s.flush();
   return s;
 }

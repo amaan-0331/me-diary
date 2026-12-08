@@ -49,12 +49,13 @@ void main() {
     expect(s.search(query: 'zara').length, 2);
     expect(s.search(place: 'Nana’s house').length, 1);
     expect(s.search(mood: Mood.calm).length, 1);
-    expect(s.onThisDay(DateTime(2026, 12, 7)).single.date.year, 2025);
+    final now = DateTime.now();
+    expect(s.onThisDay(now).single.date.year, now.year - 1);
   });
 
   test('lines: partners share a slot, children branch from parents', () async {
     final s = await sampleStore();
-    final d = buildLines(s, now: DateTime(2026, 12, 7));
+    final d = buildLines(s);
     LinePerson l(String name) => d.people.firstWhere((p) => p.name == name);
     expect(d.slots, 7);
     expect(l('Grandpa').slot, l('Nana').slot);

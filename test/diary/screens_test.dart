@@ -9,10 +9,12 @@ import 'package:amn/diary/entry_page.dart';
 import 'package:amn/diary/lines/add_connection_page.dart';
 import 'package:amn/diary/lines/edit_person_page.dart';
 import 'package:amn/diary/lines/people_page.dart';
+import 'package:amn/diary/model.dart';
 import 'package:amn/diary/person_page.dart';
 import 'package:amn/diary/settings_page.dart';
 import 'package:amn/diary/store.dart';
 import 'package:amn/diary/write_page.dart';
+import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -112,7 +114,8 @@ void main() {
 
     await t.tap(find.text('Browse').last);
     await t.pumpAndSettle();
-    expect(find.text('ON 7 DECEMBER'), findsOneWidget);
+    final now = DateTime.now();
+    expect(find.text('ON ${now.day} ${monthName(now.month).toUpperCase()}'), findsOneWidget);
     await _shot(t, '07-browse');
     await t.enterText(find.byType(TextField).first, 'zara');
     await t.pumpAndSettle();
@@ -174,6 +177,80 @@ void main() {
     await _shot(t, '11-settings');
     nav.currentState!.pop();
     await t.pump(const Duration(milliseconds: 600));
+  });
+
+  testWidgets('sheets, menus and dialogs', (t) async {
+    await app(t);
+    Future<void> close() async {
+      nav.currentState!.pop();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 600));
+    }
+
+    Future<void> tapIcon(IconData icon) async {
+      await t.tap(find.byIcon(icon).first);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 600));
+    }
+
+    await open(t, WritePage.route(entryId: store.entries.first.id));
+    await tapIcon(FluentIcons.person_add_24_regular);
+    await _shot(t, '20-people-sheet');
+    await close();
+    await tapIcon(FluentIcons.emoji_24_regular);
+    await _shot(t, '21-mood-sheet');
+    await close();
+    await tapIcon(FluentIcons.location_24_regular);
+    await _shot(t, '22-place-sheet');
+    await close();
+    await tapIcon(FluentIcons.camera_24_regular);
+    await _shot(t, '23-photo-sheet');
+    await close();
+    await t.tap(find.textContaining('Today,'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 600));
+    await _shot(t, '24-when-day');
+    await t.tap(find.text('Month').first);
+    await t.pump(const Duration(milliseconds: 300));
+    await _shot(t, '25-when-month');
+    await t.tap(find.text('Around').last);
+    await t.pump(const Duration(milliseconds: 300));
+    await _shot(t, '26-when-around');
+    await close();
+    await close();
+
+    await open(t, EntryPage.route(store.entries.first.id));
+    await tapIcon(FluentIcons.more_horizontal_24_regular);
+    await _shot(t, '27-entry-menu');
+    await close();
+    await close();
+
+    await open(t, EditPersonPage.route(id('Mom')));
+    await t.tap(find.text('Still here'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 600));
+    await _shot(t, '28-left-sheet');
+    await close();
+    await t.tap(find.text('Partner of Dad'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 600));
+    await _shot(t, '29-connection-menu');
+    await close();
+    await t.drag(find.text('Partner of Dad'), const Offset(0, -600));
+    await t.pump(const Duration(milliseconds: 600));
+    await t.tap(find.textContaining('Remove Mom from'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 600));
+    await _shot(t, '30-confirm');
+    await close();
+    await close();
+
+    await open(t, PersonPage.route(store.people.firstWhere((p) => p.isYou).id));
+    await _shot(t, '31-person-you');
+    await close();
+    await open(t, PersonPage.route(id('Sam')));
+    await _shot(t, '32-person-sam');
+    await close();
   });
 
   testWidgets('a new diary starts empty and asks for your people', (t) async {
