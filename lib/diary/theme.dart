@@ -1,5 +1,5 @@
 import 'package:amn_ui/amn_ui.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 /// The diary's own look: a warm, dark page, amber for what you can do,

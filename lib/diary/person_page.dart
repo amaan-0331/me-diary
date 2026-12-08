@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'entry_page.dart';
 import 'lines/edit_person_page.dart';
