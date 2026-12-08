@@ -171,6 +171,30 @@ void main() {
     await t.pump(const Duration(milliseconds: 600));
     expect(store.connections.where((c) => c.a == id('Grandpa') && c.b == id('Mom')), hasLength(1));
 
+    // A new sibling: one sheet makes them a child of both your parents.
+    await open(t, AddConnectionPage.route(store.you.id));
+    await t.enterText(find.byType(TextField).first, 'Zain');
+    await t.pump();
+    await t.tap(find.text('Someone new: Zain'));
+    await t.pump();
+    await t.tap(find.text('Next'));
+    await t.pump(const Duration(milliseconds: 400));
+    await t.tap(find.text('Sibling'));
+    await t.pump();
+    await t.tap(find.text('Next'));
+    await t.pump(const Duration(milliseconds: 900));
+    expect(find.text('When was Zain born?'), findsOneWidget);
+    expect(find.text('You and Zain, siblings'), findsOneWidget);
+    expect(find.text('Through Mom and Dad'), findsOneWidget);
+    expect(find.text('Zain is Mom’s child too'), findsOneWidget);
+    expect(find.text('Zain is Dad’s child too'), findsOneWidget);
+    await _shot(t, '10d-add-sibling');
+    await t.tap(find.text('Add 2 connections'));
+    await t.pump(const Duration(milliseconds: 600));
+    expect(store.parentsOf(id('Zain')), unorderedEquals([id('Mom'), id('Dad')]));
+    expect(store.connections.where((c) => c.kind == Kind.sibling), isEmpty);
+    expect(store.relationToYou(id('Zain')), 'Your sibling');
+
     nav.currentState!.popUntil((r) => r.settings.name == DiaryShell.routeName);
     await t.pump(const Duration(milliseconds: 600));
     await open(t, SettingsPage.route());

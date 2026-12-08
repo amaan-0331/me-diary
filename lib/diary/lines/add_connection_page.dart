@@ -10,6 +10,7 @@ import '../theme.dart';
 import '../when_sheet.dart';
 import '../widgets.dart';
 import 'edit_person_page.dart';
+import 'implied.dart';
 import 'layout.dart';
 import 'lines_page.dart';
 
@@ -19,6 +20,10 @@ enum _Rel { partner, parent, child, sibling, friend, other }
 /// Adding a connection, one question at a time: who, what they are to each
 /// other, and since when. The preview shows the new rope or branch before
 /// you commit to it.
+///
+/// The last step also offers what the new link means for the rest of the
+/// family ([implied]): a sibling is a child of your parents too, a child of
+/// Mom is Dad's child too, so one sheet adds them all.
 class AddConnectionPage extends StatefulWidget {
   const AddConnectionPage({super.key, required this.person});
 
@@ -42,6 +47,9 @@ class _AddConnectionPageState extends State<AddConnectionPage> {
   FuzzyDate? _since, _until;
   bool _sinceSet = false, _untilSet = false;
 
+  /// Implied links you ticked or unticked, by [Implied.key].
+  final _ticks = <String, bool>{};
+
   @override
   void dispose() {
     _q.dispose();
@@ -54,9 +62,13 @@ class _AddConnectionPageState extends State<AddConnectionPage> {
       p == null ? (_newName == null ? 'their' : '$_newName’s') : p.isYou ? (start ? 'Your' : 'your') : '${p.name.isEmpty ? 'their' : p.name}’s';
   String _name(Person? p) => p == null ? (_newName ?? 'them') : p.isYou ? 'you' : p.name;
 
-  Connection? _pending(DiaryStore store) {
-    final who = _who, rel = _rel;
-    if (who == null || rel == null) return null;
+  /// What "Add" will save: the connection you described, the implied ones
+  /// that are ticked, and, for siblings, the parents they'll share. A
+  /// sibling link is left out when shared parents already say it. Someone
+  /// new stands in as [newPersonId].
+  _Plan _plan(DiaryStore store) {
+    final who = _who ?? (_newName == null ? null : newPersonId), rel = _rel;
+    if (who == null || rel == null) return const _Plan();
     final me = widget.person;
     final (a, b, kind) = switch (rel) {
       _Rel.partner => (me, who, Kind.partner),
@@ -67,7 +79,32 @@ class _AddConnectionPageState extends State<AddConnectionPage> {
       _Rel.other => (me, who, Kind.other),
     };
     final (since, until) = _dates(store);
-    return Connection(id: 'pending', a: a, b: b, kind: kind, label: rel == _Rel.other ? _label.text.trim() : null, since: since.$1, until: until.$1);
+    final main = Connection(id: 'pending', a: a, b: b, kind: kind, label: rel == _Rel.other ? _label.text.trim() : null, since: since.$1, until: until.$1);
+    // Through parents, a sibling's date is a birthday: only one you gave.
+    final asked = rel == _Rel.sibling ? Connection(id: main.id, a: a, b: b, kind: kind, since: _sinceSet ? _since : null) : main;
+    final offered = implied(store, asked);
+    final ticked = [for (final i in offered) if (_on(i)) i.toConnection()];
+    final shared = rel == _Rel.sibling ? sharedParents(store, me, who, ticked) : const <String>{};
+    return _Plan(main: main, offered: offered, shared: shared, adding: [if (shared.isEmpty) main, ...ticked]);
+  }
+
+  bool _on(Implied i) => _ticks[i.key] ?? i.on;
+
+  Person? _person(DiaryStore store, String id) => id == newPersonId ? null : store.person(id);
+
+  /// "Dad is Aisha’s parent too", "You are Dad’s child too".
+  String _sentence(DiaryStore store, Implied i) {
+    final s = _person(store, i.subject);
+    final subj = s == null ? (_newName ?? 'They') : _subj(s);
+    final be = s?.isYou == true ? 'are' : 'is';
+    final other = _person(store, i.subject == i.a ? i.b : i.a);
+    final what = i.kind == Kind.sibling ? 'sibling' : (i.subject == i.a ? 'parent' : 'child');
+    return '$subj $be ${_poss(other)} $what too';
+  }
+
+  String _names(DiaryStore store, Iterable<String> ids) {
+    final n = [for (final id in ids) _name(_person(store, id))];
+    return n.length < 2 ? n.join() : '${n.take(n.length - 1).join(', ')} and ${n.last}';
   }
 
   /// Since and until, filled in from the lines you already have unless
@@ -99,23 +136,35 @@ class _AddConnectionPageState extends State<AddConnectionPage> {
 
   void _commit() {
     final store = DiaryScope.read(context);
+    final adding = _plan(store).adding;
+    String? made;
     if (_newName != null) {
       final group = switch (_rel) {
         _Rel.friend => PersonGroup.friend,
         _Rel.other => PersonGroup.other,
         _ => PersonGroup.family,
       };
-      _who = store.addPerson(_newName!, group: group).id;
+      made = store.addPerson(_newName!, group: group).id;
     }
-    final c = _pending(store)!;
-    store.connect(c.a, c.b, c.kind, label: c.label, since: c.since, until: c.until);
+    String id(String x) => x == newPersonId ? made! : x;
+    for (final c in adding) {
+      store.connect(id(c.a), id(c.b), c.kind, label: c.label, since: c.since, until: c.until);
+    }
     Navigator.pop(context);
   }
 
   Future<void> _pickSince() async {
     final store = DiaryScope.read(context);
     final (since, _) = _dates(store);
-    final pick = await pickWhen(context, initial: since.$1, title: 'Since when?', secondary: 'Not sure', secondaryValue: null, done: 'Set');
+    final born = _plan(store).shared.isNotEmpty;
+    final pick = await pickWhen(
+      context,
+      initial: born ? (_sinceSet ? _since : null) : since.$1,
+      title: born ? 'When were they born?' : 'Since when?',
+      secondary: 'Not sure',
+      secondaryValue: null,
+      done: 'Set',
+    );
     if (pick == null) return;
     setState(() {
       _since = pick.date;
@@ -147,9 +196,15 @@ class _AddConnectionPageState extends State<AddConnectionPage> {
     final me = store.person(widget.person);
     if (me == null) return const Scaffold();
     final who = _who == null ? null : store.person(_who!);
-    final pending = _newName == null ? _pending(store) : null;
-    final data = buildLines(store, extra: pending);
-    final focus = {me.id, ?_who};
+    final plan = _plan(store);
+    final pending = _newName == null ? plan.main : null;
+    final data = buildLines(store, extra: _newName == null ? plan.adding : const []);
+    final focus = {
+      me.id,
+      ?_who,
+      if (_newName == null)
+        for (final c in plan.adding) ...[c.a, c.b],
+    };
     // Move the preview to where the change shows.
     double? at;
     if (who != null) {
@@ -166,8 +221,11 @@ class _AddConnectionPageState extends State<AddConnectionPage> {
     final question = switch (_step) {
       1 => 'Who is it?',
       2 => '${me.isYou ? 'You are' : '${_subj(me)} is'} ${_poss(who)}…',
+      _ when plan.adding.isEmpty => 'Already siblings',
+      _ when plan.shared.isNotEmpty => who?.since == null ? 'When was ${_name(who)} born?' : 'Through which parents?',
       _ => 'Since when?',
     };
+    final n = plan.adding.length;
     return SheetScaffold(
       previewHeight: 170,
       preview: LinesPreview(data: data, focus: focus, at: at),
@@ -216,7 +274,7 @@ class _AddConnectionPageState extends State<AddConnectionPage> {
                 ...switch (_step) {
                   1 => _whoStep(store, me),
                   2 => _relStep(me, who),
-                  _ => _whenStep(store, me, who),
+                  _ => _whenStep(store, me, who, plan),
                 },
               ],
             ),
@@ -235,7 +293,7 @@ class _AddConnectionPageState extends State<AddConnectionPage> {
                 Expanded(
                   child: _step < 3
                       ? BigButton(label: 'Next', onTap: nextOff ? null : () => setState(() => _step++))
-                      : BigButton(label: 'Add connection', onTap: _commit),
+                      : BigButton(label: n > 1 ? 'Add $n connections' : 'Add connection', onTap: n == 0 ? null : _commit),
                 ),
               ],
             ),
@@ -265,6 +323,7 @@ class _AddConnectionPageState extends State<AddConnectionPage> {
           onTap: () => setState(() {
             _newName = _q.text.trim();
             _who = null;
+            _ticks.clear();
           }),
         ),
       Padding(
@@ -282,6 +341,7 @@ class _AddConnectionPageState extends State<AddConnectionPage> {
             onTap: () => setState(() {
               _who = p.id;
               _newName = null;
+              _ticks.clear();
             }),
           ),
         ),
@@ -326,6 +386,7 @@ class _AddConnectionPageState extends State<AddConnectionPage> {
                         onTap: () => setState(() {
                           _rel = rel;
                           _sinceSet = _untilSet = false;
+                          _ticks.clear();
                         }),
                         child: Container(
                           constraints: const BoxConstraints(minHeight: 108),
@@ -373,11 +434,16 @@ class _AddConnectionPageState extends State<AddConnectionPage> {
     ];
   }
 
-  List<Widget> _whenStep(DiaryStore store, Person me, Person? who) {
-    final ((since, sinceWhy), (until, untilWhy)) = _dates(store);
+  List<Widget> _whenStep(DiaryStore store, Person me, Person? who, _Plan plan) {
+    var ((since, sinceWhy), (until, untilWhy)) = _dates(store);
     final w = _name(who);
     final rel = _rel!;
-    final spans = rel != _Rel.parent && rel != _Rel.child;
+    // Siblings through shared parents: the date is only asked as a birthday,
+    // when it isn't known yet.
+    final through = plan.shared.isNotEmpty;
+    if (through) (since, sinceWhy) = (_sinceSet ? _since : null, '');
+    final dated = !through || (who?.since == null && plan.adding.isNotEmpty);
+    final spans = rel != _Rel.parent && rel != _Rel.child && !through;
     final relName = switch (rel) {
       _Rel.partner => 'partner',
       _Rel.parent => 'parent',
@@ -386,7 +452,9 @@ class _AddConnectionPageState extends State<AddConnectionPage> {
       _Rel.friend => 'friend',
       _Rel.other => _label.text.trim(),
     };
+    final title = through ? '${_subj(me)} and $w, siblings' : '${me.isYou ? 'You' : me.name}, $relName of $w';
     final effect = switch (rel) {
+      _ when through => 'Through ${_names(store, plan.shared)}${plan.adding.isEmpty ? ', already' : ''}',
       _Rel.partner => 'Their lines will twine together',
       _Rel.parent => '${_poss(who, start: true)} line will branch from ${_poss(me)}',
       _Rel.child => '${_poss(me, start: true)} line will branch from ${_poss(who)}',
@@ -419,17 +487,19 @@ class _AddConnectionPageState extends State<AddConnectionPage> {
           ],
         );
     return [
-      field('Since', since?.label ?? 'Pick a year', sinceWhy, _pickSince, muted: since == null),
-      if (spans) ...[
+      if (dated) ...[
+        field(through ? 'Born' : 'Since', since?.label ?? 'Pick a year', sinceWhy, _pickSince, muted: since == null),
+        if (spans) ...[
+          const SizedBox(height: 12),
+          field('Until', until?.label ?? 'Still connected', untilWhy, _pickUntil, muted: until == null),
+        ],
         const SizedBox(height: 12),
-        field('Until', until?.label ?? 'Still connected', untilWhy, _pickUntil, muted: until == null),
+        Text(
+          sinceWhy.isNotEmpty || untilWhy.isNotEmpty ? 'Filled in from the lines you already have. Tap to change.' : 'A year is enough. You can change it later.',
+          style: Txt.sans(12, color: Tone.faint, height: 1.45),
+        ),
+        const SizedBox(height: 12),
       ],
-      const SizedBox(height: 12),
-      Text(
-        sinceWhy.isNotEmpty || untilWhy.isNotEmpty ? 'Filled in from the lines you already have. Tap to change.' : 'A year is enough. You can change it later.',
-        style: Txt.sans(12, color: Tone.faint, height: 1.45),
-      ),
-      const SizedBox(height: 12),
       Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         decoration: BoxDecoration(color: Tone.page, borderRadius: BorderRadius.circular(16), border: Border.all(color: Tone.edge)),
@@ -441,7 +511,7 @@ class _AddConnectionPageState extends State<AddConnectionPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('${me.isYou ? 'You' : me.name}, $relName of $w', style: Txt.sans(15, weight: FontWeight.w600)),
+                  Text(title, style: Txt.sans(15, weight: FontWeight.w600)),
                   const SizedBox(height: 2),
                   Text(effect, style: Txt.sans(13, color: Tone.sub)),
                 ],
@@ -450,6 +520,36 @@ class _AddConnectionPageState extends State<AddConnectionPage> {
           ],
         ),
       ),
+      if (plan.offered.isNotEmpty) ...[
+        const SizedBox(height: 18),
+        Text('ALSO', style: Txt.caps(color: Tone.faint, size: 12)),
+        const SizedBox(height: 6),
+        for (final i in plan.offered)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: ChoiceRow(
+              color: _person(store, i.subject)?.color ?? store.nextColor(),
+              title: _sentence(store, i),
+              sub: i.why,
+              on: _on(i),
+              onTap: () => setState(() => _ticks[i.key] = !_on(i)),
+            ),
+          ),
+      ],
     ];
   }
+}
+
+class _Plan {
+  const _Plan({this.main, this.offered = const [], this.shared = const {}, this.adding = const []});
+
+  /// The connection as you described it.
+  final Connection? main;
+  final List<Implied> offered;
+
+  /// For siblings: the parents they'll share.
+  final Set<String> shared;
+
+  /// What "Add" saves.
+  final List<Connection> adding;
 }

@@ -76,12 +76,12 @@ class LinesData {
   late final Map<String, LinePerson> byId = {for (final p in people) p.id: p};
 }
 
-/// Lays out everyone's lines from the diary. [extra] adds a connection that
-/// isn't saved yet (to preview it); [now] is for tests.
-LinesData buildLines(DiaryStore store, {Connection? extra, DateTime? now}) {
+/// Lays out everyone's lines from the diary. [extra] adds connections that
+/// aren't saved yet (to preview them); [now] is for tests.
+LinesData buildLines(DiaryStore store, {List<Connection> extra = const [], DateTime? now}) {
   final nowT = yearOf(now ?? DateTime.now());
   final people = store.people;
-  final conns = [...store.connections, ?extra];
+  final conns = [...store.connections, ...extra];
   final entries = store.entries;
 
   // Earliest memory with each person, to start a line with no date.
