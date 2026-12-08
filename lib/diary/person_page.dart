@@ -31,15 +31,18 @@ class PersonPage extends StatelessWidget {
     final mems = store.entriesWith(id);
     final nowT = lines.nowT;
     final end = line.end ?? nowT;
-    final years = math.max(0, (end - math.max(line.start, lines.youStart)).floor());
-    final there = line.start <= lines.youStart + .5 && !p.isYou
-        ? 'there from the start'
-        : p.isYou
-            ? 'since ${line.start.floor()}'
+    // A partner or friend came into your life when you met, not when they
+    // were born.
+    final met = p.isYou ? null : store.metYou(id);
+    final from = math.max(math.max(line.start, lines.youStart), met?.t ?? line.start);
+    final there = met != null
+        ? 'since ${met.year}'
+        : line.start <= lines.youStart + .5 && !p.isYou
+            ? 'there from the start'
             : 'since ${line.start.floor()}';
     final sub = [
       if (p.isYou) 'That’s you' else store.describe(p),
-      if (p.left == null) there else '${line.start.floor()}–${end.floor()}',
+      if (p.left == null) there else '${from.floor()}–${end.floor()}',
     ].join(' · ');
     final he = p.isYou ? 'you' : p.called;
     return Scaffold(
@@ -97,7 +100,7 @@ class PersonPage extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _MiniLine(line: line, from: math.max(line.start, lines.youStart - 2), now: nowT, memories: [for (final e in mems) e.t]),
+                        _MiniLine(line: line, from: math.max(line.start, lines.youStart - 2), now: nowT, met: met?.t, memories: [for (final e in mems) e.t]),
                         const SizedBox(height: 10),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -111,7 +114,7 @@ class PersonPage extends StatelessWidget {
                         const SizedBox(height: 8),
                         Row(
                           children: [
-                            _Stat(years == 1 ? '1 yr' : '$years yrs', p.isYou ? 'so far' : 'in your life'),
+                            _Stat(_span(end - from), p.isYou ? 'so far' : 'in your life'),
                             _Stat('${mems.length}', mems.length == 1 ? 'memory' : 'memories'),
                             _Stat(mems.isEmpty ? '—' : _last(mems.first), 'last written'),
                           ],
@@ -160,6 +163,17 @@ class PersonPage extends StatelessWidget {
     );
   }
 
+  /// "3 weeks", "14 months", "24 yrs": months until two years, so someone
+  /// new doesn't read as "0 yrs" or "1 yr".
+  static String _span(double yrs) {
+    if (yrs >= 2) return '${yrs.floor()} yrs';
+    final months = (yrs * 12).floor();
+    if (months >= 2) return '$months months';
+    if (months == 1) return '1 month';
+    final weeks = (yrs * 52).floor();
+    return weeks <= 1 ? 'A week' : '$weeks weeks';
+  }
+
   static String _last(Entry e) {
     final d = e.date.date;
     if (d == null) return e.date.label;
@@ -196,11 +210,14 @@ class _Stat extends StatelessWidget {
 /// Their line, left to right, with a bead for each memory and the amber
 /// "now" at the end.
 class _MiniLine extends StatelessWidget {
-  const _MiniLine({required this.line, required this.from, required this.now, required this.memories});
+  const _MiniLine({required this.line, required this.from, required this.now, required this.memories, this.met});
 
   final LinePerson line;
   final double from;
   final double now;
+
+  /// When you met: their line is dim before it.
+  final double? met;
   final List<double> memories;
 
   @override
@@ -218,16 +235,25 @@ class _MiniPainter extends CustomPainter {
     final span = math.max(.5, w.now - w.from);
     double x(double t) => 7 + (size.width - 14) * ((t - w.from) / span).clamp(0, 1);
     canvas.drawRect(Rect.fromLTWH(0, cy - 1, size.width, 2), Paint()..color = Tone.edge);
-    final a = x(math.max(w.line.start, w.from)), b = x(w.line.end ?? w.now);
+    final a0 = x(math.max(w.line.start, w.from)), b = x(w.line.end ?? w.now);
+    final a = w.met == null ? a0 : math.min(b, x(math.max(w.met!, w.from)));
+    if (a > a0) {
+      canvas.drawRRect(
+        RRect.fromLTRBR(a0, cy - 1.5, a, cy + 1.5, const Radius.circular(1.5)),
+        Paint()..color = w.line.color.withValues(alpha: .3),
+      );
+    }
     final rr = RRect.fromLTRBR(a, cy - 2, b, cy + 2, const Radius.circular(2));
     canvas.drawRRect(rr, Paint()
       ..color = w.line.color.withValues(alpha: .33)
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5));
     canvas.drawRRect(rr, Paint()..color = w.line.color);
     // At most one bead per 14 px, so a busy line stays readable.
+    // Recent ones stop just short of the amber "now" so it doesn't hide them.
+    final last = w.line.end == null ? size.width - 21 : b;
     final placed = <double>[];
     for (final t in w.memories) {
-      final px = x(t);
+      final px = math.min(x(t), last);
       if (placed.any((p) => (p - px).abs() < 14)) continue;
       placed.add(px);
       canvas.drawCircle(Offset(px, cy), 4.75, Paint()..color = Tone.card);

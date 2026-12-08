@@ -439,6 +439,20 @@ class DiaryStore extends ChangeNotifier {
     return null;
   }
 
+  /// When someone came into your life, if a connection with you says so:
+  /// the earliest dated partner, friend or other link. Null for parents,
+  /// siblings and children, whose line's own start says it.
+  FuzzyDate? metYou(String id) {
+    final me = you.id;
+    FuzzyDate? first;
+    for (final c in _connections) {
+      if (c.kind == Kind.parent || c.kind == Kind.sibling) continue;
+      if (!c.involves(id) || !c.involves(me) || c.since == null) continue;
+      if (first == null || c.since!.t < first.t) first = c.since;
+    }
+    return first;
+  }
+
   static String _cap(String s) => s[0].toUpperCase() + s.substring(1);
 
   /// A short line for lists: what they are to you, else their group.

@@ -154,6 +154,13 @@ void main() {
     nav.currentState!.pop();
     await t.pump(const Duration(milliseconds: 600));
 
+    // A partner counts from when you met, not from when they were born.
+    await open(t, PersonPage.route(id('Layla')));
+    expect(find.text('Your partner · since 2023'), findsOneWidget);
+    await _shot(t, '06b-partner');
+    nav.currentState!.pop();
+    await t.pump(const Duration(milliseconds: 600));
+
     await open(t, PeoplePage.route());
     expect(find.text('FAMILY · 6'), findsOneWidget);
     await _shot(t, '08-people');

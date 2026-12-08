@@ -123,6 +123,14 @@ void main() {
     expect(s.describe(s.you), 'With Layla since 2023');
   });
 
+  test('a partner came into your life when you met, not when they were born', () async {
+    final s = await sampleStore();
+    String id(String name) => s.people.firstWhere((p) => p.name == name).id;
+    expect(s.metYou(id('Layla'))?.year, 2023, reason: 'the partner link, not her own start');
+    expect(s.metYou(id('Mom')), isNull, reason: 'parents are there from their line');
+    expect(s.metYou(id('Aisha')), isNull);
+  });
+
   test('search finds words, people and places', () async {
     final s = await sampleStore();
     expect(s.search(query: 'raft').single.text, contains('raft'));
