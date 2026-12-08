@@ -13,10 +13,23 @@ import 'model.dart';
 /// file is written to a temporary name first and then swapped in, so a
 /// crash mid-write never loses what was there.
 class DiaryStore extends ChangeNotifier {
-  DiaryStore(this.dir);
+  DiaryStore(this.dir) : saves = true;
+
+  /// A copy of [of] that's never written anywhere: for showing a change
+  /// before it's made.
+  DiaryStore.draft(DiaryStore of)
+      : dir = of.dir,
+        saves = false {
+    _read(of.toJson());
+    _sortEntries();
+    _loaded = true;
+  }
 
   /// The diary's folder: `diary.json` and `photos/`.
   final Directory dir;
+
+  /// False for a [DiaryStore.draft].
+  final bool saves;
 
   static Future<DiaryStore> open() async {
     final docs = await getApplicationDocumentsDirectory();
@@ -123,12 +136,14 @@ class DiaryStore extends ChangeNotifier {
     revision++;
     if (content) settings['lastChange'] = DateTime.now().millisecondsSinceEpoch;
     notifyListeners();
+    if (!saves) return;
     _saveTimer?.cancel();
     _saveTimer = Timer(const Duration(milliseconds: 400), flush);
   }
 
   /// Writes now if anything is waiting to be written.
   Future<void> flush() async {
+    if (!saves) return;
     _saveTimer?.cancel();
     _saveTimer = null;
     while (_saving != null) {

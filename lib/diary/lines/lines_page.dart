@@ -9,6 +9,7 @@ import '../store.dart';
 import '../theme.dart';
 import '../when_sheet.dart';
 import '../widgets.dart';
+import 'assistant_page.dart';
 import 'edit_person_page.dart';
 import 'engine.dart';
 import 'layout.dart';
@@ -184,6 +185,7 @@ class _LinesPageState extends State<LinesPage> {
                         alone: alone,
                         noBirthday: noBirthday,
                         onBirthday: _setBirthday,
+                        onAssistant: () => Navigator.push(context, AssistantPage.route()),
                         onAdd: () {
                           final p = store.addPerson('', group: PersonGroup.family);
                           Navigator.push(context, EditPersonPage.route(p.id, isNew: true));
@@ -389,12 +391,13 @@ class _Caption extends StatelessWidget {
 
 /// Shown while Lines is still empty: set your birthday, add your people.
 class _StartCard extends StatelessWidget {
-  const _StartCard({required this.alone, required this.noBirthday, required this.onBirthday, required this.onAdd});
+  const _StartCard({required this.alone, required this.noBirthday, required this.onBirthday, required this.onAdd, required this.onAssistant});
 
   final bool alone;
   final bool noBirthday;
   final VoidCallback onBirthday;
   final VoidCallback onAdd;
+  final VoidCallback onAssistant;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -435,6 +438,11 @@ class _StartCard extends StatelessWidget {
                     selected: true,
                     onTap: onAdd,
                     child: const Row(mainAxisSize: MainAxisSize.min, children: [Icon(FluentIcons.add_16_regular), SizedBox(width: 6), Text('Add someone')]),
+                  ),
+                if (alone)
+                  Pill(
+                    onTap: onAssistant,
+                    child: const Row(mainAxisSize: MainAxisSize.min, children: [Icon(FluentIcons.sparkle_16_regular), SizedBox(width: 6), Text('Ask an assistant')]),
                   ),
               ],
             ),

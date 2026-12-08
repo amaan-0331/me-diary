@@ -345,4 +345,60 @@ void main() {
     nav.currentState!.pop();
     await t.pump(const Duration(milliseconds: 600));
   });
+
+  testWidgets('an assistant’s reply fills in your lines', (t) async {
+    t.view.physicalSize = const Size(390 * 3, 844 * 3);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    final empty = DiaryStore(Directory.systemTemp.createTempSync('diary'));
+    await t.runAsync(empty.load);
+    store = empty;
+    String? copied;
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String;
+      return null;
+    });
+    addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    await t.pumpWidget(RepaintBoundary(
+      key: _key,
+      child: DiaryScope(store: empty, child: MaterialApp(navigatorKey: nav, home: const SizedBox())),
+    ));
+    nav.currentState!.push(DiaryShell.route());
+    await t.pumpAndSettle();
+    await t.tap(find.text('Lines').last);
+    await t.pump(const Duration(milliseconds: 500));
+    await t.tap(find.text('Ask an assistant'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 600));
+    expect(find.text('Let an assistant ask about your people'), findsOneWidget);
+
+    await t.tap(find.text('Copy instructions'));
+    await t.pump();
+    expect(copied, contains('Help me fill in my Lines in AMN'));
+    expect(find.text('Copied'), findsOneWidget);
+    await _shot(t, '14a-assistant');
+
+    await t.enterText(find.byType(TextField), '''```json
+{"you": {"born": 1994},
+ "people": [{"id": "mum", "name": "Mum", "born": 1966}, {"id": "hana", "name": "Hana", "group": "friend", "met": 2006}],
+ "connections": [{"kind": "parent", "a": "mum", "b": "you"}, {"kind": "friend", "a": "you", "b": "hana", "since": 2006}]}
+```''');
+    await t.pump(const Duration(milliseconds: 600));
+    expect(find.text('Add 2 people'), findsOneWidget);
+    await t.scrollUntilVisible(find.text('Family · born 1966'), 200, scrollable: find.ancestor(of: find.text('Copy the instructions'), matching: find.byType(Scrollable)).first);
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.text('NEW · 2'), findsOneWidget);
+    expect(find.text('Friend · met 2006'), findsOneWidget);
+    expect(empty.people, hasLength(1), reason: 'nothing changes before Add');
+    await _shot(t, '14b-assistant-reply');
+
+    await t.tap(find.text('Add 2 people'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 600));
+    expect([for (final p in empty.people) p.name], ['You', 'Mum', 'Hana']);
+    expect(empty.you.since, const FuzzyDate.year(1994));
+    expect(empty.relationToYou(empty.people[1].id), 'Your parent');
+    expect(find.text('Added 2 people, updated 1'), findsOneWidget);
+    await t.pump(const Duration(seconds: 5));
+  });
 }

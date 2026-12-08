@@ -5,6 +5,7 @@ import '../model.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'assistant_page.dart';
 import 'edit_person_page.dart';
 import 'layout.dart';
 import 'lines_page.dart';
@@ -75,6 +76,13 @@ class _PeoplePageState extends State<PeoplePage> {
                 const SizedBox(width: 8),
                 Text('${store.people.length}', style: Txt.sans(14, color: Tone.faint)),
                 const Spacer(),
+                RoundButton(
+                  icon: FluentIcons.sparkle_24_regular,
+                  label: 'Ask an assistant',
+                  size: 40,
+                  onTap: () => Navigator.push(context, AssistantPage.route()),
+                ),
+                const SizedBox(width: 4),
                 Pill(
                   onTap: _add,
                   height: 36,
@@ -111,7 +119,7 @@ class _PeoplePageState extends State<PeoplePage> {
                         onTap: () => Navigator.push(context, EditPersonPage.route(p.id)),
                       ),
                   ],
-                if (store.people.length == 1 && q.isEmpty)
+                if (store.people.length == 1 && q.isEmpty) ...[
                   Padding(
                     padding: const EdgeInsets.only(top: 16),
                     child: Text(
@@ -119,6 +127,19 @@ class _PeoplePageState extends State<PeoplePage> {
                       style: Txt.sans(14, color: Tone.sub, height: 1.5),
                     ),
                   ),
+                  const SizedBox(height: 16),
+                  BigButton(
+                    label: 'Ask an assistant to help',
+                    icon: FluentIcons.sparkle_24_regular,
+                    primary: false,
+                    onTap: () => Navigator.push(context, AssistantPage.route()),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'It asks about your family and friends, then gives you something to paste here.',
+                    style: Txt.sans(12, color: Tone.faint, height: 1.45),
+                  ),
+                ],
               ],
             ),
           ),
