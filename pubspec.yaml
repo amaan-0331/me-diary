@@ -3,7 +3,7 @@ description: "Me: a private diary, and your life in lines."
 publish_to: "none"
 
 # versionName+versionCode. Releases are tagged v<versionName> (.github/workflows/release.yml).
-version: 0.1.0+1
+version: 0.2.0+2
 
 environment:
   sdk: ^3.12.2
