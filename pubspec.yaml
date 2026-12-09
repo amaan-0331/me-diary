@@ -45,3 +45,5 @@ flutter:
           weight: 500
         - asset: assets/fonts/Inter-SemiBold.ttf
           weight: 600
+  assets:
+    - shorebird.yaml

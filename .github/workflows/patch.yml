@@ -11,7 +11,9 @@
 # Shorebird patches carry no notes, so this adds them to the version's GitHub
 # release (tool/release_notes.sh), where Me reads them for the update sheet.
 #
-# Secrets: SHOREBIRD_TOKEN, a Shorebird service account key (see README → Updates).
+# Shorebird: no key. The job signs in with GitHub's OIDC token as the
+# "GitHub Actions" service account, whose trust rule allows this workflow on
+# main (see README → Updates).
 name: Patch
 
 on:
@@ -19,6 +21,11 @@ on:
 
 permissions:
   contents: write
+  id-token: write # Shorebird sign-in (OIDC)
+
+env:
+  # Shorebird organization the app belongs to; with id-token: write, the CLI signs in by itself.
+  SHOREBIRD_PROJECT_ID: '7682'
 
 # One at a time, so the patch number the notes are written for is the one
 # Shorebird gives the patch.
@@ -60,7 +67,6 @@ jobs:
       - name: Patch notes
         id: notes
         env:
-          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
           RELEASE: ${{ steps.version.outputs.release }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -92,15 +98,12 @@ jobs:
       - run: flutter test
 
       - name: Patch
-        env:
-          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
         run: shorebird patch android --release-version=${{ steps.version.outputs.release }} --track=stable
 
       # Rebuilt from the repo each time, so publishing again is harmless.
       - name: Publish the patch notes
         env:
           GH_TOKEN: ${{ github.token }}
-          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
           RELEASE: ${{ steps.version.outputs.release }}
           VERSION: ${{ steps.version.outputs.version }}
           NEXT: ${{ steps.notes.outputs.next }}
