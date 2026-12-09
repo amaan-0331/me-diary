@@ -393,6 +393,8 @@ void main() {
     addTearDown(t.view.reset);
     final empty = DiaryStore(Directory.systemTemp.createTempSync('diary'));
     await t.runAsync(empty.load);
+    // Past the welcome (first_run_test goes through it).
+    empty.settings['welcomed'] = true;
     store = empty;
     await t.pumpWidget(RepaintBoundary(
       key: _key,
@@ -424,6 +426,8 @@ void main() {
     addTearDown(t.view.reset);
     final empty = DiaryStore(Directory.systemTemp.createTempSync('diary'));
     await t.runAsync(empty.load);
+    // Past the welcome (first_run_test goes through it).
+    empty.settings['welcomed'] = true;
     store = empty;
     String? copied;
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
@@ -444,9 +448,9 @@ void main() {
     await t.pump(const Duration(milliseconds: 600));
     expect(find.text('Let an assistant ask about your people'), findsOneWidget);
 
-    await t.tap(find.text('Copy instructions'));
+    await t.tap(find.text('Copy'));
     await t.pump();
-    expect(copied, contains('Help me fill in my Lines in the Me app'));
+    expect(copied, contains('Help me fill in my Life in the Me app'));
     expect(find.text('Copied'), findsOneWidget);
     await _shot(t, '14a-assistant');
 
@@ -457,7 +461,7 @@ void main() {
 ```''');
     await t.pump(const Duration(milliseconds: 600));
     expect(find.text('Add 2 people'), findsOneWidget);
-    await t.scrollUntilVisible(find.text('Family · born 1966'), 200, scrollable: find.ancestor(of: find.text('Copy the instructions'), matching: find.byType(Scrollable)).first);
+    await t.scrollUntilVisible(find.text('Family · born 1966'), 200, scrollable: find.ancestor(of: find.text('Pick an assistant'), matching: find.byType(Scrollable)).first);
     await t.pump(const Duration(milliseconds: 300));
     expect(find.text('NEW · 2'), findsOneWidget);
     expect(find.text('Friend · met 2006'), findsOneWidget);

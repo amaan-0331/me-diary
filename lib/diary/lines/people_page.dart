@@ -1,12 +1,16 @@
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../handoff.dart';
 import '../model.dart';
+import '../sheets.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'assistant_page.dart';
+import 'check_people.dart';
 import 'edit_person_page.dart';
+import 'family_file.dart';
 import 'layout.dart';
 import 'lines_page.dart';
 
@@ -35,6 +39,53 @@ class _PeoplePageState extends State<PeoplePage> {
   void _add() {
     final p = DiaryScope.read(context).addPerson('', group: PersonGroup.family);
     Navigator.push(context, EditPersonPage.route(p.id, isNew: true));
+  }
+
+  /// Sharing people with family: send yours, or bring in theirs.
+  Future<void> _family() async {
+    final store = DiaryScope.read(context);
+    final family = store.people.where((p) => !p.isYou && p.group == PersonGroup.family && p.name.trim().isNotEmpty).length;
+    final pick = await showSheet<int>(
+      context,
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SheetHandle(),
+          sheetTitle('Share with family', 'Only names, dates and who’s who. Never your entries, photos or places.'),
+          const SizedBox(height: 8),
+          for (final (i, icon, title, sub) in [
+            (0, FluentIcons.share_android_24_regular, 'Send yours', family == 0 ? 'Add some family first.' : 'Your family, ${family == 1 ? '1 person' : '$family people'}, to someone who uses Me.'),
+            (1, FluentIcons.people_community_add_24_regular, 'Add theirs', 'Share what they sent to Me, or copy it and tap here.'),
+          ])
+            Builder(
+              builder: (context) => ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
+                leading: Icon(icon, color: Tone.soft),
+                title: Text(title, style: Txt.sans(15, weight: FontWeight.w500)),
+                subtitle: Text(sub, style: Txt.sans(13, color: Tone.sub, height: 1.4)),
+                enabled: i != 0 || family > 0,
+                onTap: () => Navigator.pop(context, i),
+              ),
+            ),
+          SizedBox(height: 12 + MediaQuery.viewPaddingOf(context).bottom),
+        ],
+      ),
+    );
+    if (!mounted || pick == null) return;
+    if (pick == 0) {
+      await Handoff.send(familyMessage(store));
+      return;
+    }
+    final text = await Handoff.clipboard();
+    if (!mounted) return;
+    if (!Handoff.looksLikeList(text)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Their people aren’t on the clipboard. Copy all of what they sent, or share it to Me.'),
+      ));
+      return;
+    }
+    await Navigator.push(context, CheckPeoplePage.route(text!, 'Found on your clipboard'));
   }
 
   static String _years(DiaryStore store, Person p, LinePerson? l) {
@@ -76,6 +127,12 @@ class _PeoplePageState extends State<PeoplePage> {
                 const SizedBox(width: 8),
                 Text('${store.people.length}', style: Txt.sans(14, color: Tone.faint)),
                 const Spacer(),
+                RoundButton(
+                  icon: FluentIcons.people_community_24_regular,
+                  label: 'Share with family',
+                  size: 40,
+                  onTap: _family,
+                ),
                 RoundButton(
                   icon: FluentIcons.sparkle_24_regular,
                   label: 'Ask an assistant',

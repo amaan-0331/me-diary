@@ -48,9 +48,15 @@ String assistantInstructions(DiaryStore store) {
           },
     ],
   };
+  final named = you.name.trim().isNotEmpty && you.name != 'You';
+  // Who you are, so the assistant doesn't ask again.
+  final me = !named
+      ? null
+      : 'I’m ${you.name}${you.since == null ? '' : ', born ${replyDate(you.since!)}'}. '
+          '${you.since == null ? 'Ask only when I was born, then' : 'Don’t ask my name or birth again:'} go on to my people.';
   final already = others.isEmpty
-      ? 'Nobody yet: only the person you are helping. Start from the beginning.'
-      : 'These are already on their lines. Do not add them again. Use their `id` to connect new people to '
+      ? (me == null ? 'Nobody yet: only the person you are helping. Start from the beginning.' : 'Nobody yet but me. $me')
+      : '${me == null ? '' : '$me\n\n'}These are already on their lines. Do not add them again. Use their `id` to connect new people to '
           'them, and repeat someone only to change something about them.\n\n'
           '```json\n${const JsonEncoder.withIndent('  ').convert(now)}\n```';
   return _guide.replaceFirst('{{already}}', already);
@@ -193,6 +199,19 @@ class AssistantReply {
 
   bool get isEmpty => people.isEmpty && links.isEmpty && youChanges.isEmpty;
 
+  /// The same reply without the people under [keys] (unticked while
+  /// checking it) or any connection of theirs.
+  AssistantReply without(Set<String> keys) => keys.isEmpty
+      ? this
+      : AssistantReply(
+          youName: youName,
+          youBorn: youBorn,
+          people: [for (final p in people) if (!keys.contains(p.key)) p],
+          links: [for (final l in links) if (!keys.contains(l.a) && !keys.contains(l.b)) l],
+          leftOut: leftOut,
+          already: already,
+        );
+
   /// Makes the changes in [store] (the real one, or a draft for a preview)
   /// and returns the ids of everyone it touched. [ids] is filled in with
   /// the id each of the reply's people got.
@@ -242,6 +261,9 @@ class AssistantReply {
     return touched;
   }
 }
+
+/// The JSON object in a pasted text (a reply, or family's people).
+Map<String, Object?> replyJson(String text) => _json(text);
 
 /// Finds the JSON in a pasted reply: the code block, else everything from
 /// the first brace to the last.
@@ -511,11 +533,11 @@ Color? _color(Object? v) {
 }
 
 const _guide = r'''
-# Help me fill in my Lines in the Me app
+# Help me fill in my Life in the Me app
 
-You are helping me add the people in my life to **Lines**, a part of the Me app on my phone. Lines draws each person as a coloured line on a timeline that runs through the years. Please read all of this first, then follow "What to do".
+You are helping me add the people in my life to **Life**, a part of the Me app on my phone. Life draws each person as a coloured line on a timeline that runs through the years. Please read all of this first, then follow "What to do".
 
-## How Lines works
+## How Life works
 
 - My own line runs from when I was born.
 - Everyone else's line starts when they were born (family) or when I met them (friends and others), and ends if they passed away or we drifted apart.
@@ -523,7 +545,7 @@ You are helping me add the people in my life to **Lines**, a part of the Me app 
 - A child's line branches out of a parent's line.
 - Friends and others sit beside my line, linked to it.
 
-The Me app keeps everything on my phone. You can't add anything to it yourself: you write a small JSON file, and I paste it into the Me app (People → the sparkle button → paste). The Me app shows me what it will add before anything changes.
+The Me app keeps everything on my phone. You can't add anything to it yourself: you write a small JSON file, I copy it, and the Me app picks it up when I go back to it. It shows me everyone it will add before anything changes.
 
 ## What to do
 
@@ -541,7 +563,7 @@ The Me app keeps everything on my phone. You can't add anything to it yourself: 
 5. Never invent a date, and never make one more exact than I gave it. "Sometime in 2003" is `2003`; "early 2003" is `"early 2003"`; "around 2003" is `"around 2003"`. Leave out a date I don't know.
 6. Ask twice for one kind of date: when I met a friend, and when I got together with a partner. Without it, a friend's line has nowhere to start. If I'm unsure, ask for my best guess at the year and say why; the guess is mine to make, not yours.
 7. Before writing the file, read back a short list of everyone with their dates and ask if anything is wrong or missing.
-8. Give me the file in a single code block, with nothing else inside it. Then tell me: in the Me app, open Lines → People → the sparkle button, paste it in, check what it will add and tap Add.
+8. Give me the file in a single code block, with nothing else inside it. Then tell me: copy it (or share it to the Me app) and go back to Me. Me finds it by itself and shows me everyone to check before adding.
 9. Offer to add more later. When I come back with fresh instructions from the Me app, they will list everyone already on my lines; then write only who and what is new or changed.
 
 Keep it light. This is my family and my friends, and some of them have died. Don't press for anything I'd rather leave out.
@@ -613,7 +635,7 @@ Write each date only as exactly as I know it:
 
 Leave a date out when I don't know it. No date may be in the future.
 
-## Things that follow from how Lines works
+## Things that follow from how Life works
 
 - Ancestors who died before I was born still get a line for their own lifetime: give each a `born`, a `died` and a `parent` connection to their child.
 - Someone who was a friend first and a partner later has both connections, each with its own `since`.

@@ -95,7 +95,7 @@ class _PeopleSheetState extends State<_PeopleSheet> {
                   _NewPersonRow(name: _q.text.trim(), group: PersonGroup.friend, onTap: () => _add(PersonGroup.friend)),
                 ],
                 for (final p in people)
-                  _CheckRow(
+                  CheckRow(
                     color: p.color,
                     title: p.name,
                     aka: p.nickname,
@@ -159,8 +159,9 @@ class _NewPersonRow extends StatelessWidget {
       );
 }
 
-class _CheckRow extends StatelessWidget {
-  const _CheckRow({required this.color, required this.title, this.aka, this.sub, required this.on, required this.onTap});
+/// A person with a round check at the end, as in the people picker.
+class CheckRow extends StatelessWidget {
+  const CheckRow({super.key, required this.color, required this.title, this.aka, this.sub, required this.on, required this.onTap});
 
   final Color color;
   final String title;
@@ -228,7 +229,7 @@ class ChoiceRow extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => _CheckRow(color: color, title: title, aka: aka, sub: sub, on: on, onTap: onTap);
+  Widget build(BuildContext context) => CheckRow(color: color, title: title, aka: aka, sub: sub, on: on, onTap: onTap);
 }
 
 // Where --------------------------------------------------------------------

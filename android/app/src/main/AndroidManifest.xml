@@ -9,6 +9,12 @@
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- "Me updated to <version> · Tap to open", if Android won't let Me reopen itself. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- The chat apps Me can hand the people questions to (Handoff.kt): only to see which are installed. -->
+    <queries>
+        <package android:name="com.openai.chatgpt" />
+        <package android:name="com.anthropic.claude" />
+        <package android:name="com.google.android.apps.bard" />
+    </queries>
     <application
         android:label="Me"
         android:name="${applicationName}"
@@ -52,6 +58,21 @@
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:hardwareAccelerated="true"
             android:windowSoftInputMode="adjustResize|stateVisible" />
+        <!-- "Me" in the share sheet for text: an assistant's list of people, or family's (ShareInActivity.kt).
+             It only hands the text on and brings Me forward. -->
+        <activity
+            android:name=".ShareInActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="dev.amaan.diary.share"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
         <!-- The pencil widget (NoteWidget.kt): opens QuickNoteActivity. -->
         <receiver
             android:name=".NoteWidget"

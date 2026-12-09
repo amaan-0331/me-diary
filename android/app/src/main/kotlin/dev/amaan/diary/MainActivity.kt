@@ -18,11 +18,13 @@ class MainActivity : FlutterActivity() {
     private var authPending: MethodChannel.Result? = null
     private var pickPending: MethodChannel.Result? = null
     private val here = Here(this)
+    private val handoff = Handoff(this)
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         QuickNoteActivity.mainDiary = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "me/diary")
         here.attach(flutterEngine.dartExecutor.binaryMessenger)
+        handoff.attach(flutterEngine.dartExecutor.binaryMessenger)
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "me/backup")
         backup = channel
         DriveBackup.listener = { channel.invokeMethod("changed", null) }
@@ -136,6 +138,7 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         DriveBackup.listener = null
         QuickNoteActivity.mainDiary = null
+        handoff.detach()
         backup = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
@@ -154,6 +157,7 @@ class MainActivity : FlutterActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         here.onWindowFocus(hasFocus)
+        handoff.onWindowFocus(hasFocus)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {

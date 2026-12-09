@@ -586,9 +586,12 @@ class _StartCard extends StatelessWidget {
 /// A small, still-moving copy of the lines above an editing sheet, so you
 /// see what a change does as you make it. [at] moves it to a moment.
 class LinesPreview extends StatefulWidget {
-  const LinesPreview({super.key, required this.data, this.focus, this.at, this.height = 200});
+  const LinesPreview({super.key, required this.data, this.focus, this.at, this.height = 200, this.live = true});
 
   final LinesData data;
+
+  /// Whether to say it's a live preview (not for your lines as they are).
+  final bool live;
   final Set<String>? focus;
   final double? at;
   final double height;
@@ -630,11 +633,12 @@ class _LinesPreviewState extends State<LinesPreview> {
         child: Stack(
           children: [
             Positioned.fill(child: ExcludeSemantics(child: LinesView(controller: _c, interactive: false))),
-            Positioned(
-              top: 12,
-              right: 12,
-              child: Container(
-                height: 26,
+            if (widget.live)
+              Positioned(
+                top: 12,
+                right: 12,
+                child: Container(
+                  height: 26,
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 decoration: BoxDecoration(
                   color: const Color(0xD9121319),

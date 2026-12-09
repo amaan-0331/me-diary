@@ -4,10 +4,12 @@ import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../handoff.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'assistant.dart';
+import 'assistant_apps.dart';
 import 'layout.dart';
 import 'lines_page.dart';
 
@@ -39,11 +41,38 @@ class _AssistantPageState extends State<AssistantPage> {
   DiaryStore? _draft;
   final _ids = <String, String>{};
 
+  List<String> _apps = const [];
+  StreamSubscription<HandoffEvent>? _events;
+
+  @override
+  void initState() {
+    super.initState();
+    Handoff.installedAssistants().then((apps) {
+      if (mounted) setState(() => _apps = apps);
+    });
+    _events = Handoff.events.listen((e) async {
+      // Back from the chat app: its list, if it was copied or shared.
+      final text = e == HandoffEvent.shared
+          ? await Handoff.takeShared()
+          : await Future<void>.delayed(const Duration(milliseconds: 250)).then((_) => Handoff.clipboard());
+      if (!mounted || !Handoff.looksLikeList(text) || text!.trim() == _reply.text.trim()) return;
+      setState(() => _reply.text = text.trim());
+    });
+  }
+
   @override
   void dispose() {
+    _events?.cancel();
     _copiedTimer?.cancel();
     _reply.dispose();
     super.dispose();
+  }
+
+  /// Hands the instructions to [app] (null: the share sheet), copied too.
+  Future<void> _send(String? app) async {
+    final text = assistantInstructions(DiaryScope.read(context));
+    await Clipboard.setData(ClipboardData(text: text));
+    await Handoff.send(text, app: app);
   }
 
   Future<void> _copy() async {
@@ -145,19 +174,27 @@ class _AssistantPageState extends State<AssistantPage> {
                 Text('Let an assistant ask about your people', style: Txt.serif(26, height: 1.2)),
                 const SizedBox(height: 8),
                 Text(
-                  'Paste the instructions into a chat with an AI assistant, such as Claude or ChatGPT, and answer its questions. '
-                  'It gives you something to paste back here.',
+                  'Open a chat with an AI assistant and answer its questions. '
+                  'When it gives you the list, copy it or share it to Me, and come back here.',
                   style: Txt.sans(14, color: Tone.sub, height: 1.5),
                 ),
                 const SizedBox(height: 20),
-                _Step(n: 1, title: 'Copy the instructions'),
-                const SizedBox(height: 10),
-                BigButton(
-                  label: _copied ? 'Copied' : 'Copy instructions',
-                  icon: _copied ? FluentIcons.checkmark_24_regular : FluentIcons.copy_24_regular,
-                  primary: false,
-                  onTap: _copy,
+                Row(
+                  children: [
+                    const Expanded(child: _Step(n: 1, title: 'Pick an assistant')),
+                    Pill(
+                      onTap: _copy,
+                      height: 32,
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(_copied ? FluentIcons.checkmark_20_regular : FluentIcons.copy_20_regular),
+                        const SizedBox(width: 6),
+                        Text(_copied ? 'Copied' : 'Copy', style: Txt.sans(13, weight: FontWeight.w500)),
+                      ]),
+                    ),
+                  ],
                 ),
+                const SizedBox(height: 12),
+                AssistantApps(apps: _apps, onTap: _send),
                 const SizedBox(height: 8),
                 Text(
                   others == 0
@@ -169,7 +206,7 @@ class _AssistantPageState extends State<AssistantPage> {
                 const SizedBox(height: 22),
                 Row(
                   children: [
-                    const Expanded(child: _Step(n: 2, title: 'Paste its reply')),
+                    const Expanded(child: _Step(n: 2, title: 'Its list')),
                     Pill(
                       onTap: _paste,
                       height: 32,

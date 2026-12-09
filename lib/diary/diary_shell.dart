@@ -1,8 +1,13 @@
+import 'dart:async';
+
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'backup.dart';
 import 'browse_page.dart';
+import 'first_run/first_run.dart';
+import 'handoff.dart';
+import 'lines/check_people.dart';
 import 'lines/lines_page.dart';
 import 'store.dart';
 import 'theme.dart';
@@ -25,10 +30,35 @@ class _DiaryShellState extends State<DiaryShell> {
   DiaryNav? _nav;
   final _built = <int>{0};
 
+  /// Showing the welcome, once the diary is open and it's needed.
+  bool? _welcome;
+  StreamSubscription<HandoffEvent>? _events;
+
   @override
   void initState() {
     super.initState();
     DiaryScope.ensureOpen(context);
+    _events = Handoff.events.listen((e) {
+      if (e == HandoffEvent.shared) _takeShared();
+    });
+  }
+
+  /// A list of people shared to Me (the welcome takes its own).
+  Future<void> _takeShared() async {
+    if (_welcome != false || !mounted) return;
+    final text = await Handoff.takeShared();
+    if (text == null || !mounted) return;
+    await Navigator.push(context, CheckPeoplePage.route(text, 'Shared to Me'));
+  }
+
+  void _opened(DiaryStore store) {
+    _welcome = needsWelcome(store);
+    if (_welcome!) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // Someone who's written before never sees the welcome later.
+      if (store.settings['welcomed'] != true) store.setSetting('welcomed', true);
+      _takeShared();
+    });
   }
 
   @override
@@ -47,6 +77,7 @@ class _DiaryShellState extends State<DiaryShell> {
   @override
   void dispose() {
     _nav?.removeListener(_onNav);
+    _events?.cancel();
     super.dispose();
   }
 
@@ -56,6 +87,15 @@ class _DiaryShellState extends State<DiaryShell> {
     final tab = _nav!.tab;
     if (store == null || !store.loaded) {
       return const Scaffold(body: Center(child: SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))));
+    }
+    if (_welcome == null) _opened(store);
+    if (_welcome!) {
+      return FirstRun(
+        onDone: () {
+          setState(() => _welcome = false);
+          _nav!.go(0);
+        },
+      );
     }
     return BackupWatcher(
       child: PopScope(

@@ -26,6 +26,15 @@ class DiaryStore extends ChangeNotifier {
     _loaded = true;
   }
 
+  /// A diary that lives only in memory, with nobody but you: the welcome's
+  /// made-up family.
+  DiaryStore.memory()
+      : dir = Directory.systemTemp,
+        saves = false {
+    _people.add(Person(id: 'you', name: 'You', color: youColor, group: PersonGroup.you));
+    _loaded = true;
+  }
+
   /// The diary's folder: `diary.json` and `photos/`.
   final Directory dir;
 
