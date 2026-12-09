@@ -1,14 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 import 'model.dart';
 
 /// The weather and place right now, for a new entry: roughly where you are
 /// (Here.kt, coarse and only while Me is open), the weather there from
-/// Open-Meteo, and the city's name from the phone.
+/// Open-Meteo, and the neighbourhood's name (or the city's) from the phone.
 ///
 /// Everything here is optional: without the permission, a location, a
 /// connection or a geocoder, the entry just doesn't get that part.
@@ -19,6 +19,7 @@ class Here {
   /// [ask] lets Android ask for the permission if Me doesn't have it yet
   /// (and wasn't told no before).
   static Future<({EntryWeather? weather, String? place})> now({bool ask = false}) async {
+    _channel.setMethodCallHandler(_onCall);
     try {
       final at = await _channel.invokeMapMethod<String, Object?>('where', {'ask': ask});
       if (at == null) return (weather: null, place: null);
@@ -30,6 +31,26 @@ class Here {
       return (weather: null, place: null);
     }
   }
+
+  /// Android's permission dialog closed the keyboard: open it again for
+  /// the text you were writing in. Android sometimes drops the request while
+  /// its dialog is still going away, so try again until the keyboard is up.
+  static Future<Object?> _onCall(MethodCall call) async {
+    if (call.method != 'back') return null;
+    for (var tries = 0; tries < 4; tries++) {
+      final f = FocusManager.instance.primaryFocus;
+      if (f?.context?.findAncestorStateOfType<EditableTextState>() == null) return null;
+      // Focus again from scratch, as a tap on the text would (as the quick note does).
+      f!.unfocus();
+      await WidgetsBinding.instance.endOfFrame;
+      f.requestFocus();
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      if (_keyboardUp) return null;
+    }
+    return null;
+  }
+
+  static bool get _keyboardUp => WidgetsBinding.instance.platformDispatcher.views.any((v) => v.viewInsets.bottom > 0);
 
   /// Where the weather comes from; tests swap it.
   @visibleForTesting

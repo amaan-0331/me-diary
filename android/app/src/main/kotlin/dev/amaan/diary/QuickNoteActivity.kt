@@ -44,6 +44,7 @@ class QuickNoteActivity : FlutterActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) quick?.invokeMethod("focused", null)
+        here.onWindowFocus(hasFocus)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {

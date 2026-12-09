@@ -20,23 +20,29 @@ import java.util.Locale
  * Where you are, roughly, for a new entry's weather and place (lib/diary/here.dart): the "me/here"
  * channel, in both MainActivity and QuickNoteActivity.
  *
- * Coarse location from the platform (no Play Services), only while Me is open, and the city's
- * name from the phone's geocoder, as AMN's weather widget did. The permission is asked the first
- * time a new entry wants it; after "Don't allow", Me doesn't ask again (Android's settings can
- * still turn it on). "Only this time" is asked again next time.
+ * Coarse location from the platform (no Play Services), only while Me is open, and the
+ * neighbourhood's name from the phone's geocoder (the city's where it has none). The permission
+ * is asked the first time a new entry wants it; after "Don't allow", Me doesn't ask again
+ * (Android's settings can still turn it on). "Only this time" is asked again next time.
  */
 class Here(private val activity: Activity) {
     // Lazy: the activity makes this before it has a context.
     private val prefs by lazy { activity.getSharedPreferences("here", Context.MODE_PRIVATE) }
     private val main = Handler(Looper.getMainLooper())
     private var asking: MethodChannel.Result? = null
+    private var channel: MethodChannel? = null
+
+    /** Android's dialog took the keyboard away; the app brings it back when the window is ours again. */
+    private var prompted = false
 
     fun attach(messenger: BinaryMessenger) {
-        MethodChannel(messenger, "me/here").setMethodCallHandler { call, result ->
+        val channel = MethodChannel(messenger, "me/here")
+        this.channel = channel
+        channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 // {lat, lon}, or null without the permission or a location.
                 "where" -> where(call.argument<Boolean>("ask") == true, result)
-                // The city's name, or null.
+                // The neighbourhood's name (or the city's), or null.
                 "placeName" -> placeName(call.argument<Double>("lat")!!, call.argument<Double>("lon")!!, result)
                 else -> result.notImplemented()
             }
@@ -46,10 +52,21 @@ class Here(private val activity: Activity) {
     private fun granted() = activity.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED
 
     private fun where(ask: Boolean, result: MethodChannel.Result) {
-        if (granted()) return locate(result)
+        if (granted()) {
+            // Allowed since in Android's settings: if it's taken away again, Me may ask again.
+            if (prefs.getBoolean(DECLINED, false)) prefs.edit().remove(DECLINED).apply()
+            return locate(result)
+        }
         if (!ask || prefs.getBoolean(DECLINED, false) || asking != null) return result.success(null)
         asking = result
         activity.requestPermissions(arrayOf(PERMISSION), REQUEST)
+    }
+
+    /** From the activity's onWindowFocusChanged. */
+    fun onWindowFocus(hasFocus: Boolean) {
+        if (!hasFocus || !prompted) return
+        prompted = false
+        channel?.invokeMethod("back", null)
     }
 
     /** From the activity's onRequestPermissionsResult; true if it was this one's. */
@@ -57,6 +74,9 @@ class Here(private val activity: Activity) {
         if (requestCode != REQUEST) return false
         val result = asking ?: return true
         asking = null
+        // The window gets focus back right after this (not before: the quick note's card can
+        // get its first focus while the dialog is still on its way).
+        prompted = true
         val ok = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
         // Empty when the request was interrupted: neither yes nor no.
         if (grantResults.isNotEmpty()) prefs.edit().putBoolean(DECLINED, !ok).apply()
@@ -105,7 +125,7 @@ class Here(private val activity: Activity) {
             Geocoder(activity, Locale.ENGLISH).getFromLocation(lat, lon, 1, object : Geocoder.GeocodeListener {
                 override fun onGeocode(addresses: MutableList<android.location.Address>) {
                     val a = addresses.firstOrNull()
-                    finish(a?.locality ?: a?.subAdminArea ?: a?.adminArea)
+                    finish(a?.subLocality ?: a?.locality ?: a?.subAdminArea ?: a?.adminArea)
                 }
 
                 override fun onError(errorMessage: String?) {

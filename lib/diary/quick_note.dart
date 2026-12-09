@@ -98,9 +98,7 @@ class _QuickNotePageState extends State<QuickNotePage> with SingleTickerProvider
 
   /// The weather and place where you are, as on the write page.
   Future<void> _fillHere() async {
-    _asking = true;
     final here = await Here.now(ask: true);
-    _asking = false;
     if (!mounted || _closing) return;
     setState(() {
       _e.weather = here.weather;
@@ -108,9 +106,6 @@ class _QuickNotePageState extends State<QuickNotePage> with SingleTickerProvider
     });
   }
 
-  /// While Android may be asking for the location: its dialog takes the
-  /// keyboard away, so bring it back when the card has focus again.
-  bool _asking = false;
   bool _placeTouched = false;
 
   @override
@@ -126,7 +121,7 @@ class _QuickNotePageState extends State<QuickNotePage> with SingleTickerProvider
   /// Android ignores the keyboard asked for before the window has focus,
   /// which it gets only once the card is up: ask again then.
   Future<Object?> _onCall(MethodCall call) async {
-    if (call.method == 'focused' && !_closing && mounted && (!_focusedOnce || _asking)) {
+    if (call.method == 'focused' && !_closing && mounted && !_focusedOnce) {
       _focusedOnce = true;
       // Focus again from scratch, as a tap on the text would.
       _focus.unfocus();

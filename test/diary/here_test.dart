@@ -108,6 +108,23 @@ void main() {
       expect(find.text('24° · Partly cloudy'), findsOneWidget);
       expect(find.text('Dubai'), findsOneWidget);
 
+      // Android's permission dialog took the keyboard away; back in Me, it comes back.
+      t.testTextInput.hide();
+      expect(t.testTextInput.isVisible, isFalse);
+      // Not awaited: it waits for a frame, which comes with the pump.
+      t.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'me/here',
+        const StandardMethodCodec().encodeMethodCall(const MethodCall('back')),
+        (_) {},
+      );
+      await t.pump();
+      await t.pump();
+      expect(t.testTextInput.isVisible, isTrue);
+      // Up on screen: no more tries.
+      t.view.viewInsets = const FakeViewPadding(bottom: 300 * 3);
+      await t.pump(const Duration(milliseconds: 700));
+      t.view.resetViewInsets();
+
       await t.enterText(find.byType(TextField).first, 'Coffee by the creek.');
       await t.pump(const Duration(seconds: 1));
       final e = store.entries.firstWhere((e) => e.text == 'Coffee by the creek.');
