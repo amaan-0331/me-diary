@@ -17,10 +17,12 @@ class MainActivity : FlutterActivity() {
     private var backup: MethodChannel? = null
     private var authPending: MethodChannel.Result? = null
     private var pickPending: MethodChannel.Result? = null
+    private val here = Here(this)
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         QuickNoteActivity.mainDiary = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "me/diary")
+        here.attach(flutterEngine.dartExecutor.binaryMessenger)
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "me/backup")
         backup = channel
         DriveBackup.listener = { channel.invokeMethod("changed", null) }
@@ -147,6 +149,10 @@ class MainActivity : FlutterActivity() {
                 runOnUiThread { result.error("io", e.message ?: e.toString(), null) }
             }
         }.start()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (!here.onPermissionResult(requestCode, grantResults)) super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 
     @Deprecated("Deprecated in Java")

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'feeling.dart';
+import 'here.dart';
 import 'model.dart';
 import 'sheets.dart';
 import 'store.dart';
@@ -92,7 +93,25 @@ class _QuickNotePageState extends State<QuickNotePage> with SingleTickerProvider
     _life;
     _channel.setMethodCallHandler(_onCall);
     _show.forward();
+    _fillHere();
   }
+
+  /// The weather and place where you are, as on the write page.
+  Future<void> _fillHere() async {
+    _asking = true;
+    final here = await Here.now(ask: true);
+    _asking = false;
+    if (!mounted || _closing) return;
+    setState(() {
+      _e.weather = here.weather;
+      if (!_placeTouched && here.place != null) _e.place = here.place;
+    });
+  }
+
+  /// While Android may be asking for the location: its dialog takes the
+  /// keyboard away, so bring it back when the card has focus again.
+  bool _asking = false;
+  bool _placeTouched = false;
 
   @override
   void dispose() {
@@ -107,7 +126,7 @@ class _QuickNotePageState extends State<QuickNotePage> with SingleTickerProvider
   /// Android ignores the keyboard asked for before the window has focus,
   /// which it gets only once the card is up: ask again then.
   Future<Object?> _onCall(MethodCall call) async {
-    if (call.method == 'focused' && !_closing && mounted && !_focusedOnce) {
+    if (call.method == 'focused' && !_closing && mounted && (!_focusedOnce || _asking)) {
       _focusedOnce = true;
       // Focus again from scratch, as a tap on the text would.
       _focus.unfocus();
@@ -186,6 +205,7 @@ class _QuickNotePageState extends State<QuickNotePage> with SingleTickerProvider
   Future<void> _pickPlace() => _then(() async {
     final p = await pickPlace(context, _e.place);
     if (p == null || !mounted) return;
+    _placeTouched = true;
     setState(() => _e.place = p.$1);
   });
 
@@ -204,7 +224,7 @@ class _QuickNotePageState extends State<QuickNotePage> with SingleTickerProvider
     final bottom = math.max(mq.viewInsets.bottom, mq.viewPadding.bottom);
     final curve = CurvedAnimation(parent: _show, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
     final people = _e.people.map(_store.person).whereType<Person>().toList();
-    final when = 'Today · ${clock(context, _e.minute!)}';
+    final when = 'Today · ${clock(context, _e.minute!)}${_e.weather == null ? '' : ' · ${_e.weather!.label()}'}';
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent, systemNavigationBarColor: Colors.transparent),
       child: PopScope(
@@ -313,7 +333,10 @@ class _QuickNotePageState extends State<QuickNotePage> with SingleTickerProvider
                                             icon: FluentIcons.location_20_regular,
                                             label: _e.place!,
                                             onTap: _pickPlace,
-                                            onRemove: () => setState(() => _e.place = null),
+                                            onRemove: () {
+                                              _placeTouched = true;
+                                              setState(() => _e.place = null);
+                                            },
                                           ),
                                       ],
                                     ),

@@ -257,7 +257,7 @@ List<String> wordsNear(double x, double y, {int count = 8}) {
   return (feelingWords.keys.toList()..sort((a, b) => d(feelingWords[a]!).compareTo(d(feelingWords[b]!)))).take(count).toList();
 }
 
-/// The weather when an entry was written, from the weather widget.
+/// The weather when an entry was written, from Open-Meteo (here.dart).
 class EntryWeather {
   const EntryWeather({required this.tempC, required this.condition});
 

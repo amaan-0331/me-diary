@@ -34,6 +34,11 @@ class QuickNoteActivity : FlutterActivity() {
     override fun getBackgroundMode(): BackgroundMode = BackgroundMode.transparent
 
     private var quick: MethodChannel? = null
+    private val here = Here(this)
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (!here.onPermissionResult(requestCode, grantResults)) super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
 
     /** The keyboard can only come up once the window has focus; the card asks for it again then. */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -45,6 +50,7 @@ class QuickNoteActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "me/quick")
         quick = channel
+        here.attach(flutterEngine.dartExecutor.binaryMessenger)
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 // True if the app took the note in.

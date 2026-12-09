@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'entry_page.dart';
 import 'feeling.dart';
+import 'here.dart';
 import 'model.dart';
 import 'person_page.dart';
 import 'sheets.dart';
@@ -58,6 +59,9 @@ class _WritePageState extends State<WritePage> {
         Entry(id: DiaryStore.newId(), date: FuzzyDate.of(now), minute: now.hour * 60 + now.minute, written: now, people: [?widget.withPerson]);
     _inStore = !_isNew;
     _text = TextEditingController(text: _e.text)..addListener(_onText);
+    // A new entry about now gets the weather and place. Only a plain new
+    // entry asks for the permission; the others open a picker straight away.
+    if (_isNew && widget.start != WriteStart.memory) _fillHere(ask: widget.start == WriteStart.text);
     WidgetsBinding.instance.addPostFrameCallback((_) => _startWith(widget.start));
   }
 
@@ -79,6 +83,25 @@ class _WritePageState extends State<WritePage> {
         if (mounted) _focus.requestFocus();
     }
   }
+
+  /// The weather and place where you are, unless you've set or removed them
+  /// meanwhile, or moved the entry to another day.
+  Future<void> _fillHere({required bool ask}) async {
+    final here = await Here.now(ask: ask);
+    if (!mounted || _closed || !_isToday) return;
+    final weather = _weatherTouched ? null : here.weather, place = _placeTouched ? null : here.place;
+    if (weather == null && place == null) return;
+    setState(() {
+      if (weather != null) _e.weather = weather;
+      if (place != null) _e.place = _autoPlace = place;
+    });
+    if (_inStore || !_e.isEmpty) _changed();
+  }
+
+  bool _weatherTouched = false, _placeTouched = false;
+
+  /// The place filled in from where you are, while it's still that.
+  String? _autoPlace;
 
   bool get _isToday => _e.date.sameDay(DateTime.now());
 
@@ -161,6 +184,8 @@ class _WritePageState extends State<WritePage> {
         if (!wasToday || _e.minute == null) _e.minute = now.hour * 60 + now.minute;
       } else {
         _e.weather = null;
+        // Where you are now isn't where it happened.
+        if (_autoPlace != null && _e.place == _autoPlace) _e.place = null;
         // The time it was written doesn't belong to another day.
         if (d.day == null || wasToday) _e.minute = null;
       }
@@ -192,6 +217,7 @@ class _WritePageState extends State<WritePage> {
   Future<void> _pickPlace() async {
     final p = await pickPlace(context, _e.place);
     if (p == null || !mounted) return;
+    _placeTouched = true;
     setState(() => _e.place = p.$1);
     _changed();
   }
@@ -282,6 +308,7 @@ class _WritePageState extends State<WritePage> {
                             icon: FluentIcons.weather_partly_cloudy_day_20_regular,
                             label: _e.weather!.label(),
                             onRemove: () {
+                              _weatherTouched = true;
                               setState(() => _e.weather = null);
                               _changed();
                             },
@@ -292,6 +319,7 @@ class _WritePageState extends State<WritePage> {
                             label: _e.place!,
                             onTap: _pickPlace,
                             onRemove: () {
+                              _placeTouched = true;
                               setState(() => _e.place = null);
                               _changed();
                             },
