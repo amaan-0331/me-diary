@@ -4,17 +4,17 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:amn/diary/backup.dart';
-import 'package:amn/diary/diary_shell.dart';
-import 'package:amn/diary/entry_page.dart';
-import 'package:amn/diary/lines/add_connection_page.dart';
-import 'package:amn/diary/lines/edit_person_page.dart';
-import 'package:amn/diary/lines/people_page.dart';
-import 'package:amn/diary/model.dart';
-import 'package:amn/diary/person_page.dart';
-import 'package:amn/diary/settings_page.dart';
-import 'package:amn/diary/store.dart';
-import 'package:amn/diary/write_page.dart';
+import 'package:me_diary/diary/backup.dart';
+import 'package:me_diary/diary/diary_shell.dart';
+import 'package:me_diary/diary/entry_page.dart';
+import 'package:me_diary/diary/lines/add_connection_page.dart';
+import 'package:me_diary/diary/lines/edit_person_page.dart';
+import 'package:me_diary/diary/lines/people_page.dart';
+import 'package:me_diary/diary/model.dart';
+import 'package:me_diary/diary/person_page.dart';
+import 'package:me_diary/diary/settings_page.dart';
+import 'package:me_diary/diary/store.dart';
+import 'package:me_diary/diary/write_page.dart';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
@@ -228,7 +228,7 @@ void main() {
     await _shot(t, '11-settings');
 
     // Backing up to Drive, as Android reports it.
-    final channel = const MethodChannel('amn/backup');
+    final channel = const MethodChannel('me/backup');
     // Earlier today, even just after midnight.
     final midnight = DateTime(now.year, now.month, now.day);
     DateTime ago(Duration d) => now.subtract(d).isBefore(midnight) ? midnight : now.subtract(d);
@@ -241,7 +241,7 @@ void main() {
               'frequency': 'daily',
               'cellular': false,
               'localOn': true,
-              'localWhere': 'Documents/AMN/AMN diary backup.zip',
+              'localWhere': 'Documents/Me/Me diary backup.zip',
               'localAt': ago(const Duration(minutes: 5)).millisecondsSinceEpoch,
               'localSize': 12 * 1024 * 1024,
             },
@@ -253,8 +253,8 @@ void main() {
     expect(find.textContaining('Last backup today at'), findsOneWidget);
     expect(find.text('Daily'), findsOneWidget);
     expect(find.text('Backups wait for Wi-Fi'), findsOneWidget);
-    expect(find.text('Documents/AMN/AMN diary backup.zip'), findsOneWidget);
-    expect(find.textContaining('It stays even if AMN is uninstalled'), findsOneWidget);
+    expect(find.text('Documents/Me/Me diary backup.zip'), findsOneWidget);
+    expect(find.textContaining('It stays even if Me is uninstalled'), findsOneWidget);
     await _shot(t, '11b-settings-drive');
     await t.tap(find.text('Daily'));
     await t.pump(const Duration(milliseconds: 600));
@@ -446,7 +446,7 @@ void main() {
 
     await t.tap(find.text('Copy instructions'));
     await t.pump();
-    expect(copied, contains('Help me fill in my Lines in AMN'));
+    expect(copied, contains('Help me fill in my Lines in the Me app'));
     expect(find.text('Copied'), findsOneWidget);
     await _shot(t, '14a-assistant');
 

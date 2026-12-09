@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="quick_note_short">Write</string>
+    <string name="quick_note_long">Write in diary</string>
+    <string name="note_widget_label">Write in diary</string>
+    <string name="note_widget_description">One tap to write in your diary, without opening Me.</string>
+    <string name="note_widget_action">Write in your diary</string>
+</resources>

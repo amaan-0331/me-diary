@@ -582,7 +582,7 @@ class _DiaryScopeState extends State<DiaryScope> with WidgetsBindingObserver {
 
   /// The quick note asks here whether the app can take its note in
   /// (QuickNoteActivity's "handOff").
-  static const _channel = MethodChannel('amn/diary');
+  static const _channel = MethodChannel('me/diary');
 
   @override
   void initState() {
@@ -611,7 +611,7 @@ class _DiaryScopeState extends State<DiaryScope> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) _store?.flush();
-    // A quick note left half-written (AMN was closed before it was handed over).
+    // A quick note left half-written (Me was closed before it was handed over).
     if (state == AppLifecycleState.resumed) _store?.takeInbox();
   }
 

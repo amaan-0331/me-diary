@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../update/update_flow.dart';
 import 'backup.dart';
 import 'model.dart';
 import 'sheets.dart';
@@ -106,7 +107,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final ok = await confirm(
       context,
       title: 'Turn off backup?',
-      body: 'AMN stops backing up and signs out of Google. The last backup stays in your Drive, '
+      body: 'Me stops backing up and signs out of Google. The last backup stays in your Drive, '
           'and you can restore it when you sign in again.',
       action: 'Turn off',
     );
@@ -244,6 +245,7 @@ class _SettingsPageState extends State<SettingsPage> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
                 children: [
+                  const UpdateRow(),
                   Text('BACKUP', style: Txt.caps(color: Tone.faint, size: 12)),
                   const SizedBox(height: 8),
                   ValueListenableBuilder(
@@ -282,7 +284,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   _Row(
                     icon: FluentIcons.phone_arrow_right_24_regular,
                     title: 'Restore from this phone',
-                    sub: 'Pick a backup file, like the one in Documents/AMN. It replaces this diary.',
+                    sub: 'Pick a backup file, like the one in Documents/Me, or AMN’s in Documents/AMN. It replaces this diary.',
                     onTap: _busy ? null : _restoreLocal,
                   ),
                   Padding(
@@ -307,7 +309,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   const SizedBox(height: 8),
                   Text(
                     '${store.entries.length} entries · ${store.people.length - 1} people · $photos photos\n'
-                    'Kept in AMN’s private storage, in Documents/AMN, and in your Google Drive if you back up.',
+                    'Kept in Me’s private storage, in Documents/Me, and in your Google Drive if you back up.',
                     style: Txt.sans(13, color: Tone.sub, height: 1.6),
                   ),
                 ],
@@ -540,7 +542,7 @@ class _BackupCard extends StatelessWidget {
             Text(
               !on
                   ? 'Back up your words and photos to your Google account, the way WhatsApp does. '
-                      'They go to a private folder in your Drive that only AMN can open, and stay up to date by themselves.'
+                      'They go to a private folder in your Drive that only Me can open, and stay up to date by themselves.'
                   : st.error != null
                       ? 'The last backup didn’t work: ${st.error}'
                       : st.lastAt == null
@@ -618,7 +620,7 @@ class _Setting extends StatelessWidget {
       );
 }
 
-/// The copy on the phone, outside AMN: on or off, and where it's at.
+/// The copy on the phone, outside Me: on or off, and where it's at.
 class _LocalCard extends StatelessWidget {
   const _LocalCard({required this.status, required this.busy, required this.onOn, required this.onSave});
 
@@ -646,7 +648,7 @@ class _LocalCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('Copy on this phone', style: Txt.sans(15, weight: FontWeight.w600)),
-                    Text(st.localWhere ?? 'Documents/AMN', style: Txt.sans(13, color: Tone.sub)),
+                    Text(st.localWhere ?? 'Documents/Me', style: Txt.sans(13, color: Tone.sub)),
                   ],
                 ),
               ),
@@ -656,13 +658,13 @@ class _LocalCard extends StatelessWidget {
           const SizedBox(height: 10),
           Text(
             !st.localOn
-                ? 'Off. Turn it on to keep a copy of your words and photos on this phone that stays even if AMN is uninstalled.'
+                ? 'Off. Turn it on to keep a copy of your words and photos on this phone that stays even if Me is uninstalled.'
                 : error
                     ? 'The last copy didn’t work: ${st.localError}'
                     : st.localAt == null
-                        ? 'Saved by itself a little after you write. It stays even if AMN is uninstalled.'
+                        ? 'Saved by itself a little after you write. It stays even if Me is uninstalled.'
                         : 'Saved ${_when(context, st.localAt!)}${st.localSize == null ? '' : ' · ${_bytes(st.localSize!)}'}. '
-                            'It stays even if AMN is uninstalled.',
+                            'It stays even if Me is uninstalled.',
             style: Txt.sans(13, color: error ? _BackupCard._red : Tone.sub, height: 1.5),
           ),
           if (st.localOn) ...[

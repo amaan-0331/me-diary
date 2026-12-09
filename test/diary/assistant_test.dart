@@ -1,7 +1,7 @@
-import 'package:amn/diary/lines/assistant.dart';
-import 'package:amn/diary/lines/layout.dart';
-import 'package:amn/diary/model.dart';
-import 'package:amn/diary/store.dart';
+import 'package:me_diary/diary/lines/assistant.dart';
+import 'package:me_diary/diary/lines/layout.dart';
+import 'package:me_diary/diary/model.dart';
+import 'package:me_diary/diary/store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'sample.dart';
@@ -169,11 +169,11 @@ Let me know if you want to add more.''';
     expect(r.added.first.since, isNull);
     expect(r.links.first.until, isNull, reason: 'the 2012 end is before the 2015 start');
     expect(r.leftOut, [
-      'When you met Ben: “summer” isn’t a date AMN can read',
+      'When you met Ben: “summer” isn’t a date Me can read',
       'Someone with no name (“2”)',
       'When you met Future: 2031 is still to come',
       'you & Ben: it ends before it begins, so the end is left off',
-      'A connection of a kind AMN doesn’t have (“cousin”)',
+      'A connection of a kind Me doesn’t have (“cousin”)',
       'A friend connection to “9”, who isn’t in the reply',
       'A connection from Ben to Ben',
     ]);

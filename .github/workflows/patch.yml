@@ -1,0 +1,114 @@
+# Ships Dart-only changes to installed Me as a Shorebird patch: no new APK.
+# Me offers it at startup (lib/update/), downloads it and restarts.
+#
+# Use: add a `## Patch <n>` section to docs/releases/<version>-patches.md
+# (newest at the top; the workflow says which <n> if it's wrong), push it with
+# the change to main, then Actions → Patch → Run workflow.
+# The patch goes to the release matching `version` in pubspec.yaml, so don't
+# bump the version for a patch. A change to Kotlin, the manifest, plugins or
+# assets can't be patched: release a new version instead (release.yml).
+#
+# Shorebird patches carry no notes, so this adds them to the version's GitHub
+# release (tool/release_notes.sh), where Me reads them for the update sheet.
+#
+# Secrets: SHOREBIRD_TOKEN, a Shorebird service account key (see README → Updates).
+name: Patch
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# One at a time, so the patch number the notes are written for is the one
+# Shorebird gives the patch.
+concurrency:
+  group: patch
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Release to patch
+        id: version
+        run: |
+          if [ ! -f shorebird.yaml ]; then
+            echo "::error::Run 'shorebird init' and commit shorebird.yaml first"
+            exit 1
+          fi
+          release=$(sed -n 's/^version: //p' pubspec.yaml)
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "version=${release%%+*}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # Shorebird's Flutter 3.50.2 runs every step (analyze, tests and the
+      # build), so there's one SDK, cached with the Shorebird CLI.
+      - uses: shorebirdtech/setup-shorebird@v1
+        with:
+          cache: true
+          flutter-version: 3.50.2
+
+      # Before building: the next patch needs its notes, and its number is
+      # Shorebird's newest for this release plus one.
+      - name: Patch notes
+        id: notes
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+          RELEASE: ${{ steps.version.outputs.release }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -o pipefail
+          next=$(shorebird patches list --release-version="$RELEASE" --json | jq '([.data.patches[].number] | max // 0) + 1')
+          echo "Next patch: $next"
+          echo "next=$next" >> "$GITHUB_OUTPUT"
+          if ! tool/release_notes.sh "$VERSION" --check-patch "$next"; then
+            echo "::error::Add a '## Patch $next' section to docs/releases/$VERSION-patches.md"
+            exit 1
+          fi
+
+      # Pub packages, keyed on the lock files.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.pub-cache
+          key: pub-${{ runner.os }}-${{ hashFiles('**/pubspec.lock') }}
+          restore-keys: pub-${{ runner.os }}-
+
+      # Gradle's wrapper, dependencies and build cache. 'basic' is the
+      # open-source GitHub Actions cache (no Develocity account). Only runs on
+      # main save it; tag runs read it.
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+      - name: Patch
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: shorebird patch android --release-version=${{ steps.version.outputs.release }} --track=stable
+
+      # Rebuilt from the repo each time, so publishing again is harmless.
+      - name: Publish the patch notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+          RELEASE: ${{ steps.version.outputs.release }}
+          VERSION: ${{ steps.version.outputs.version }}
+          NEXT: ${{ steps.notes.outputs.next }}
+        run: |
+          set -o pipefail
+          got=$(shorebird patches list --release-version="$RELEASE" --json | jq '[.data.patches[].number] | max // 0')
+          if [ "$got" != "$NEXT" ]; then
+            echo "::warning::Shorebird numbered this patch $got, not $NEXT. Rename '## Patch $NEXT' in docs/releases/$VERSION-patches.md, then republish (see tool/release_notes.sh)."
+          fi
+          tool/release_notes.sh "$VERSION" > notes.md
+          gh release edit "v$VERSION" --notes-file notes.md

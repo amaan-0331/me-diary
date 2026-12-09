@@ -1,4 +1,4 @@
-package dev.amaan.amn
+package dev.amaan.diary
 
 import android.accounts.Account
 import android.content.Context
@@ -33,19 +33,19 @@ import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 
 /**
- * The diary's Google Drive backup, the way WhatsApp does it: sign in once, and AMN keeps a copy
- * in Drive's hidden app folder (only AMN can see it; it counts toward the account's storage),
+ * The diary's Google Drive backup, the way WhatsApp does it: sign in once, and Me keeps a copy
+ * in Drive's hidden app folder (only Me can see it; it counts toward the account's storage),
  * updated by itself in the background through WorkManager.
  *
  * In Drive there's "diary.json" (the words) and one "photos/<name>" file per photo. A photo never
  * changes once it's added, so each one is uploaded once. A backup sends the photos Drive doesn't
  * have, then a new diary.json, then removes the old diary.json and photos no entry uses any more.
  *
- * Status lives in the "amn_backup" preferences, which Android's own backup leaves out
+ * Status lives in the "me_backup" preferences, which Android's own backup leaves out
  * (data_extraction_rules.xml): a new phone starts unconnected and offers the backup it finds.
  */
 object DriveBackup {
-    private const val PREFS = "amn_backup"
+    private const val PREFS = "me_backup"
     private const val ACCOUNT = "account"
     private const val ENABLED = "enabled"
     private const val LAST_AT = "lastAt"
@@ -64,7 +64,7 @@ object DriveBackup {
     private const val PERIODIC = "diary-backup"
     private const val SOON = "diary-backup-soon"
 
-    /** Google wants the person to sign in (or allow AMN) again; only the app can ask. */
+    /** Google wants the person to sign in (or allow Me) again; only the app can ask. */
     class NeedsSignIn : Exception("Sign in to Google again to keep backing up")
 
     @Volatile
@@ -114,7 +114,7 @@ object DriveBackup {
             }
             .build()
 
-    /** After the person picked an account and allowed AMN: remembers which one. */
+    /** After the person picked an account and allowed Me: remembers which one. */
     fun signedIn(c: Context, token: String, email: String?): String {
         val account = email ?: Drive(c, token).email()
         val p = prefs(c)

@@ -79,7 +79,7 @@ class BackupStatus {
   /// The copy on the phone (LocalBackup.kt): on unless turned off.
   final bool localOn;
 
-  /// Where it is, like "Documents/AMN/AMN diary backup.zip".
+  /// Where it is, like "Documents/Me/Me diary backup.zip".
   final String? localWhere;
   final DateTime? localAt;
   final int? localSize;
@@ -87,22 +87,22 @@ class BackupStatus {
 }
 
 /// The diary's Google Drive backup, the way WhatsApp does it: sign in to
-/// Google once, and AMN keeps a copy of everything, words and photos, in
-/// Drive's hidden app folder (only AMN can see it). Android does the work
+/// Google once, and Me keeps a copy of everything, words and photos, in
+/// Drive's hidden app folder (only Me can see it). Android does the work
 /// (DriveBackup.kt), in the background through WorkManager, so it runs
-/// even when AMN is closed: after you write, or daily, weekly or monthly.
+/// even when Me is closed: after you write, or daily, weekly or monthly.
 ///
 /// Each photo is uploaded once, so a backup after writing sends little
 /// more than the words.
 ///
 /// There's also a copy on the phone itself (LocalBackup.kt): one zip in
-/// Documents/AMN, outside AMN's own storage, so it stays when AMN is
+/// Documents/Me, outside Me's own storage, so it stays when Me is
 /// uninstalled. It's on unless turned off, and saved a little after you write.
 ///
 /// (Android's own backup to your Google account also carries the words,
 /// but not the photos; see data_extraction_rules.xml.)
 abstract final class Backup {
-  static const _channel = MethodChannel('amn/backup');
+  static const _channel = MethodChannel('me/backup');
 
   static final status = ValueNotifier(const BackupStatus());
 
@@ -135,7 +135,7 @@ abstract final class Backup {
     return null;
   }
 
-  /// Google's account picker, then its "Allow AMN" screen. The account, or
+  /// Google's account picker, then its "Allow Me" screen. The account, or
   /// null if you backed out. Doesn't start backing up yet: see [enable].
   static Future<String?> connect() async {
     await refresh();
@@ -177,9 +177,10 @@ abstract final class Backup {
   /// Saves the copy on the phone now. Throws [PlatformException] if it can't.
   static Future<void> saveLocal() => _channel.invokeMethod('saveLocal');
 
-  /// Android's file picker, opened at Documents/AMN. The backup picked there,
-  /// opened and checked, or null if none was picked. Once restored, that file
-  /// is the copy kept up to date.
+  /// Android's file picker, opened at Documents/Me (or Documents/AMN, to move
+  /// a diary over from AMN). The backup picked there, opened and checked, or
+  /// null if none was picked. Once restored, that file is the copy kept up to
+  /// date (AMN's file stays AMN's: Me makes its own in Documents/Me).
   static Future<RestorePlan?> openLocal() async {
     final m = await _channel.invokeMapMethod<String, Object?>('openLocal');
     if (m == null) return null;

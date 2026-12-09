@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The diary's page (Tone.page in lib/diary/theme.dart), behind everything while Me starts. -->
+    <color name="page">#FF121319</color>
+</resources>

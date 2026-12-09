@@ -1,9 +1,11 @@
-package dev.amaan.amn
+package dev.amaan.diary
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.work.ExistingWorkPolicy
@@ -21,20 +23,24 @@ import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 
 /**
- * A copy of the diary on the phone itself, outside AMN: one zip in Documents/AMN, with
- * diary.json and the photos. AMN adds it through MediaStore, which needs no permission, and
- * files added that way stay when AMN is uninstalled. It's on unless turned off, and kept up to
+ * A copy of the diary on the phone itself, outside Me: one zip in Documents/Me, with
+ * diary.json and the photos. Me adds it through MediaStore, which needs no permission, and
+ * files added that way stay when Me is uninstalled. It's on unless turned off, and kept up to
  * date by itself a little after you write.
  *
- * After a reinstall the zip belongs to no app, so AMN can't open it by itself: "Restore from
- * this phone" opens Android's file picker, and AMN keeps the file picked there up to date
+ * After a reinstall the zip belongs to no app, so Me can't open it by itself: "Restore from
+ * this phone" opens Android's file picker, and Me keeps the file picked there up to date
  * from then on.
  *
- * Its status lives in the "amn_local_backup" preferences, which Android's own backup leaves
+ * The picker also takes AMN's backup (Documents/AMN/AMN diary backup.zip, the same format),
+ * to move a diary over from AMN. That file stays AMN's: Me restores from it but never writes
+ * to it, and makes its own copy in Documents/Me.
+ *
+ * Its status lives in the "me_local_backup" preferences, which Android's own backup leaves
  * out (data_extraction_rules.xml): a file from before a reinstall can't be written by its URI.
  */
 object LocalBackup {
-    private const val PREFS = "amn_local_backup"
+    private const val PREFS = "me_local_backup"
     private const val OFF = "off"
     private const val URI = "uri"
     private const val WHERE = "where"
@@ -42,8 +48,12 @@ object LocalBackup {
     private const val SIZE = "size"
     private const val ERROR = "error"
 
-    const val NAME = "AMN diary backup.zip"
-    private val FOLDER = "${Environment.DIRECTORY_DOCUMENTS}/AMN"
+    const val NAME = "Me diary backup.zip"
+    private val FOLDER = "${Environment.DIRECTORY_DOCUMENTS}/Me"
+
+    /** AMN's backup, which "Restore from this phone" also takes. */
+    private const val AMN_NAME = "AMN diary backup"
+    private val AMN_FOLDER = "${Environment.DIRECTORY_DOCUMENTS}/AMN"
     private const val WORK = "local-backup"
 
     private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -146,7 +156,7 @@ object LocalBackup {
         out.use { o -> zip.inputStream().use { it.copyTo(o) } }
     }
 
-    /** The zip in Documents/AMN: the one this install made before, or a new one. */
+    /** The zip in Documents/Me: the one this install made before, or a new one. */
     private fun create(c: Context): Uri {
         val files = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         c.contentResolver.query(
@@ -213,9 +223,38 @@ object LocalBackup {
         zip.delete()
     }
 
-    /** After restoring from a picked file: that's the copy to keep up to date from now on. */
+    /**
+     * Where the file picker opens: Documents/Me if there's a copy of Me's there, otherwise
+     * Documents/AMN if AMN made one (moving a diary over from AMN), otherwise Documents/Me.
+     */
+    fun pickerFolder(): String {
+        val root = Environment.getExternalStorageDirectory()
+        return when {
+            File(root, FOLDER).isDirectory -> FOLDER
+            File(root, AMN_FOLDER).isDirectory -> AMN_FOLDER
+            else -> FOLDER
+        }
+    }
+
+    /** AMN's backup file, by its name or the folder it's in. */
+    fun isAmn(uri: Uri, name: String?): Boolean {
+        if (name?.startsWith(AMN_NAME) == true) return true
+        val id = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull() ?: return false
+        return id.contains("$AMN_FOLDER/")
+    }
+
+    /**
+     * After restoring from a picked file: that's the copy to keep up to date from now on. AMN's
+     * backup stays AMN's: Me makes its own in Documents/Me instead.
+     */
     fun adopt(c: Context, uri: Uri, name: String?) {
-        prefs(c).edit().putString(URI, uri.toString()).putString(WHERE, name ?: NAME).remove(ERROR).commit()
+        if (isAmn(uri, name)) {
+            prefs(c).edit().remove(URI).remove(WHERE).remove(LAST_AT).remove(SIZE).remove(ERROR).commit()
+            runCatching { c.contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+            soon(c)
+        } else {
+            prefs(c).edit().putString(URI, uri.toString()).putString(WHERE, name ?: NAME).remove(ERROR).commit()
+        }
         DriveBackup.notifyChanged()
     }
 }

@@ -1,4 +1,4 @@
-package dev.amaan.amn
+package dev.amaan.diary
 
 import android.os.Bundle
 import android.widget.Toast
@@ -8,9 +8,9 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 /**
- * A quick diary note, from the home screen's pencil widget (NoteWidget in amn_widgets) or the
- * "Write in diary" shortcut on AMN's icon. A see-through window over the home screen, in its own
- * task, so closing it goes back to where you were rather than into AMN.
+ * A quick diary note, from the home screen's pencil widget (NoteWidget.kt) or the
+ * "Write in diary" shortcut on Me's icon. A see-through window over the home screen, in its own
+ * task, so closing it goes back to where you were rather than into Me.
  *
  * The UI is the Dart entry point `quickNote` (lib/diary/quick_note.dart), in its own engine.
  * It saves the note to the diary's inbox, then asks here to hand it to the app ([mainDiary]);
@@ -18,7 +18,7 @@ import io.flutter.plugin.common.MethodChannel
  */
 class QuickNoteActivity : FlutterActivity() {
     companion object {
-        /** The app's "amn/diary" channel while MainActivity's engine runs. */
+        /** The app's "me/diary" channel while MainActivity's engine runs. */
         var mainDiary: MethodChannel? = null
     }
 
@@ -43,7 +43,7 @@ class QuickNoteActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "amn/quick")
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "me/quick")
         quick = channel
         channel.setMethodCallHandler { call, result ->
             when (call.method) {

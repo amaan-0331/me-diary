@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The pencil widget on the home screen (NoteWidget.kt): the diary's amber write button,
+     about the size of an app icon, in the middle of its cell. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/note_widget"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+    <ImageView
+        android:layout_width="64dp"
+        android:layout_height="64dp"
+        android:layout_gravity="center"
+        android:background="@drawable/note_circle"
+        android:contentDescription="@string/note_widget_action"
+        android:padding="18dp"
+        android:src="@drawable/note_pencil" />
+</FrameLayout>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The pencil widget in the widget picker, and while it first loads. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+    <ImageView
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:layout_gravity="center"
+        android:background="@drawable/note_circle"
+        android:contentDescription="@string/note_widget_label"
+        android:padding="16dp"
+        android:src="@drawable/note_pencil" />
+</FrameLayout>

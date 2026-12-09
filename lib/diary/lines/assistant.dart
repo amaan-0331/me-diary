@@ -4,9 +4,9 @@ import 'dart:ui' show Color;
 import '../model.dart';
 import '../store.dart';
 
-/// Filling in your lines with an AI assistant: AMN gives you instructions
+/// Filling in your lines with an AI assistant: Me gives you instructions
 /// to paste into a chat with one, the assistant asks about the people in
-/// your life and writes a small JSON reply, and you paste that back. AMN
+/// your life and writes a small JSON reply, and you paste that back. Me
 /// talks to no assistant itself; the text goes only where you paste it.
 
 /// The most people one reply can add.
@@ -103,7 +103,7 @@ FuzzyDate? readReplyDate(Object? v) {
       _ => FuzzyDate.around(y),
     };
   }
-  throw FormatException('“$v” isn’t a date AMN can read');
+  throw FormatException('“$v” isn’t a date Me can read');
 }
 
 FuzzyDate _year(int y, YearPart? part) {
@@ -441,7 +441,7 @@ AssistantReply readReply(DiaryStore store, String text, {DateTime? now}) {
     };
     var ak = resolve(key(raw['a'])), bk = resolve(key(raw['b']));
     if (kind == null) {
-      leftOut.add('A connection of a kind AMN doesn’t have (“$kindName”)');
+      leftOut.add('A connection of a kind Me doesn’t have (“$kindName”)');
       continue;
     }
     if (ak == null || bk == null) {
@@ -511,9 +511,9 @@ Color? _color(Object? v) {
 }
 
 const _guide = r'''
-# Help me fill in my Lines in AMN
+# Help me fill in my Lines in the Me app
 
-You are helping me add the people in my life to **Lines**, a part of the AMN app on my phone. Lines draws each person as a coloured line on a timeline that runs through the years. Please read all of this first, then follow "What to do".
+You are helping me add the people in my life to **Lines**, a part of the Me app on my phone. Lines draws each person as a coloured line on a timeline that runs through the years. Please read all of this first, then follow "What to do".
 
 ## How Lines works
 
@@ -523,11 +523,11 @@ You are helping me add the people in my life to **Lines**, a part of the AMN app
 - A child's line branches out of a parent's line.
 - Friends and others sit beside my line, linked to it.
 
-AMN keeps everything on my phone. You can't add anything to it yourself: you write a small JSON file, and I paste it into AMN (People → the sparkle button → paste). AMN shows me what it will add before anything changes.
+The Me app keeps everything on my phone. You can't add anything to it yourself: you write a small JSON file, and I paste it into the Me app (People → the sparkle button → paste). The Me app shows me what it will add before anything changes.
 
 ## What to do
 
-1. Tell me in a sentence or two what's going to happen: you'll ask about the people in my life, a few at a time, then give me something to paste into AMN. A year is enough for any date; a month or a day is welcome when I know it.
+1. Tell me in a sentence or two what's going to happen: you'll ask about the people in my life, a few at a time, then give me something to paste into the Me app. A year is enough for any date; a month or a day is welcome when I know it.
 2. Ask my name and when I was born, unless it's already below.
 3. Then ask about people a few at a time, roughly in this order:
    - my parents, and when they got together;
@@ -541,8 +541,8 @@ AMN keeps everything on my phone. You can't add anything to it yourself: you wri
 5. Never invent a date, and never make one more exact than I gave it. "Sometime in 2003" is `2003`; "early 2003" is `"early 2003"`; "around 2003" is `"around 2003"`. Leave out a date I don't know.
 6. Ask twice for one kind of date: when I met a friend, and when I got together with a partner. Without it, a friend's line has nowhere to start. If I'm unsure, ask for my best guess at the year and say why; the guess is mine to make, not yours.
 7. Before writing the file, read back a short list of everyone with their dates and ask if anything is wrong or missing.
-8. Give me the file in a single code block, with nothing else inside it. Then tell me: in AMN, open Lines → People → the sparkle button, paste it in, check what it will add and tap Add.
-9. Offer to add more later. When I come back with fresh instructions from AMN, they will list everyone already on my lines; then write only who and what is new or changed.
+8. Give me the file in a single code block, with nothing else inside it. Then tell me: in the Me app, open Lines → People → the sparkle button, paste it in, check what it will add and tap Add.
+9. Offer to add more later. When I come back with fresh instructions from the Me app, they will list everyone already on my lines; then write only who and what is new or changed.
 
 Keep it light. This is my family and my friends, and some of them have died. Don't press for anything I'd rather leave out.
 
@@ -552,7 +552,7 @@ An example, for a made-up person:
 
 ```json
 {
-  "amn": "lines",
+  "me": "lines",
   "you": { "name": "Noor", "born": "1994-08" },
   "people": [
     { "id": "mum", "name": "Mum", "group": "family", "born": 1966 },
@@ -584,16 +584,16 @@ An example, for a made-up person:
 
 ### Fields
 
-- `"amn": "lines"` marks the file as one for AMN.
+- `"me": "lines"` marks the file as one for the Me app.
 - `you`: my `name` and when I was `born`. I'm `"you"` wherever a connection names me.
 - `people`: everyone else.
   - `id`: a short key of your own (`"mum"`, `"theo"`), different for each person, used by the connections. For someone already on my lines, use the `id` listed below.
   - `name`: their name ("Yusuf"), or what I call them if that's all I give ("Mum"). Up to 80 characters.
-  - `nickname`: what I call them, only when it's different from `name` ("Yus"). AMN puts it on their line and on my diary entries. Optional; for someone already on my lines, leaving it out keeps the one they have.
+  - `nickname`: what I call them, only when it's different from `name` ("Yus"). The Me app puts it on their line and on my diary entries. Optional; for someone already on my lines, leaving it out keeps the one they have.
   - `group`: `"family"` (relatives, partners, children), `"friend"`, or `"other"` (teachers, colleagues, neighbours…).
   - `born` for family, `met` for friends and others: where their line starts.
   - `died`, for someone who has passed away; `drifted`, for someone I lost touch with. Their line ends there. Leave both out for someone who is still in my life.
-  - `color` is optional. Leave it out and AMN picks one. If I ask for one: `"pink"`, `"coral"`, `"orange"`, `"sand"`, `"lime"`, `"teal"`, `"sky"`, `"blue"` or `"violet"`.
+  - `color` is optional. Leave it out and the Me app picks one. If I ask for one: `"pink"`, `"coral"`, `"orange"`, `"sand"`, `"lime"`, `"teal"`, `"sky"`, `"blue"` or `"violet"`.
 - `connections`: each joins two people, `a` and `b`, by `id`.
   - `"parent"`: `a` is a parent of `b`. No dates. Give each child a connection from every parent I mention, including when the child is me.
   - `"partner"`: `since` they got together, `until` they separated, if they did. Their lines twine between the two.
@@ -619,7 +619,7 @@ Leave a date out when I don't know it. No date may be in the future.
 - Someone who was a friend first and a partner later has both connections, each with its own `since`.
 - Someone who left and came back has two connections of the same kind, one for each stretch.
 - A death needs only a `died` date; their connections don't need an `until`.
-- Everyone needs at least one connection, or AMN leaves them out.
+- Everyone needs at least one connection, or the Me app leaves them out.
 
 ## Before you hand it over
 
@@ -632,7 +632,7 @@ Check that:
 - no date is more exact than I said, none is in the future, and nothing ends before it begins;
 - it's plain JSON, with no comments.
 
-AMN shows anything it can't use, so I can ask you to fix it.
+The Me app shows anything it can't use, so I can ask you to fix it.
 
 ## Privacy
 

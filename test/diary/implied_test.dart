@@ -1,8 +1,8 @@
 import 'dart:io';
 
-import 'package:amn/diary/lines/implied.dart';
-import 'package:amn/diary/model.dart';
-import 'package:amn/diary/store.dart';
+import 'package:me_diary/diary/lines/implied.dart';
+import 'package:me_diary/diary/model.dart';
+import 'package:me_diary/diary/store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'sample.dart';

@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import 'package:amn/diary/model.dart';
-import 'package:amn/diary/store.dart';
+import 'package:me_diary/diary/model.dart';
+import 'package:me_diary/diary/store.dart';
 
 /// The family from the design: grandparents, parents, a sister, a partner
 /// and three friends, with a few memories.

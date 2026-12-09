@@ -1,0 +1,63 @@
+plugins {
+    id("com.android.application")
+    // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
+    id("dev.flutter.flutter-gradle-plugin")
+}
+
+android {
+    namespace = "dev.amaan.diary"
+    compileSdk = flutter.compileSdkVersion
+    ndkVersion = flutter.ndkVersion
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    defaultConfig {
+        // Permanent: Android, Google sign-in and the stores know the app by it.
+        applicationId = "dev.amaan.diary"
+        minSdk = 34
+        targetSdk = flutter.targetSdkVersion
+        versionCode = flutter.versionCode
+        versionName = flutter.versionName
+    }
+
+    // Releases are signed with Me's own key, which the release workflow
+    // (.github/workflows/release.yml) restores from a GitHub secret and points
+    // to with ME_KEYSTORE. Without it, a local build falls back to this
+    // machine's debug key: fine to run, but it won't install over a release.
+    val releaseKey = System.getenv("ME_KEYSTORE")?.let(::file)?.takeIf { it.exists() }
+    signingConfigs {
+        if (releaseKey != null) {
+            create("release") {
+                storeFile = releaseKey
+                storePassword = System.getenv("ME_KEYSTORE_PASSWORD") ?: "android"
+                keyAlias = System.getenv("ME_KEY_ALIAS") ?: "androiddebugkey"
+                keyPassword = System.getenv("ME_KEY_PASSWORD") ?: "android"
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.getByName(if (releaseKey != null) "release" else "debug")
+        }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
+
+flutter {
+    source = "../.."
+}
+
+dependencies {
+    // The Google Drive backup (DriveBackup.kt): Google's sign-in, and background runs.
+    implementation("com.google.android.gms:play-services-auth:22.0.0")
+    implementation("androidx.work:work-runtime:2.10.0")
+}

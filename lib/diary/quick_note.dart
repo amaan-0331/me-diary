@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:amn_widgets/amn_widgets.dart';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -16,7 +15,7 @@ import 'widgets.dart';
 /// A quick note from the home screen's pencil widget (QuickNoteActivity):
 /// a card over whatever was on screen, with the keyboard already up. Write,
 /// add a photo, someone, how it felt or where, then Save, Back or a tap
-/// outside, and you're back where you were. AMN never opens.
+/// outside, and you're back where you were. Me never opens.
 ///
 /// It runs in its own small Flutter engine, so it never holds the diary in
 /// memory at the same time as the app. The note goes to the diary's inbox
@@ -45,7 +44,7 @@ class _QuickNoteAppState extends State<QuickNoteApp> {
   Widget build(BuildContext context) {
     final store = _store;
     if (store == null) return const SizedBox.shrink();
-    // Above the app, as in AMN itself: the pickers open as routes of their own.
+    // Above the app, as in Me itself: the pickers open as routes of their own.
     return DiaryScope(
       store: store,
       child: MaterialApp(
@@ -67,7 +66,7 @@ class QuickNotePage extends StatefulWidget {
 }
 
 class _QuickNotePageState extends State<QuickNotePage> with SingleTickerProviderStateMixin {
-  static const _channel = MethodChannel('amn/quick');
+  static const _channel = MethodChannel('me/quick');
 
   late final DiaryStore _store = DiaryScope.read(context);
   late final Set<String> _known = {for (final p in _store.people) p.id};
@@ -77,7 +76,6 @@ class _QuickNotePageState extends State<QuickNotePage> with SingleTickerProvider
   late final _show = AnimationController(vsync: this, duration: const Duration(milliseconds: 320), reverseDuration: const Duration(milliseconds: 180));
   late final _life = AppLifecycleListener(onHide: _keepDraft);
   bool _closing = false;
-  bool _fahrenheit = false;
   bool _focusedOnce = false;
 
   @override
@@ -94,7 +92,6 @@ class _QuickNotePageState extends State<QuickNotePage> with SingleTickerProvider
     _life;
     _channel.setMethodCallHandler(_onCall);
     _show.forward();
-    _fetchWeather();
   }
 
   @override
@@ -118,24 +115,6 @@ class _QuickNotePageState extends State<QuickNotePage> with SingleTickerProvider
       if (mounted && !_closing) _focus.requestFocus();
     }
     return null;
-  }
-
-  // The weather widget's latest reading, if it's recent (as on the write page).
-  Future<void> _fetchWeather() async {
-    try {
-      final placed = await WidgetBridge.listWidgets();
-      final now = DateTime.now().millisecondsSinceEpoch;
-      for (final w in placed.widgets) {
-        if (w.kind != 'weather' || w.tempC == null || w.condition == null) continue;
-        if (w.fetchedAt != null && now - w.fetchedAt! > 3 * 3600 * 1000) continue;
-        if (!mounted) return;
-        setState(() {
-          _e.weather = EntryWeather(tempC: w.tempC!, condition: w.condition!);
-          _fahrenheit = placed.fahrenheit;
-        });
-        return;
-      }
-    } catch (_) {}
   }
 
   /// Anyone added from the people picker for this note.
@@ -225,7 +204,7 @@ class _QuickNotePageState extends State<QuickNotePage> with SingleTickerProvider
     final bottom = math.max(mq.viewInsets.bottom, mq.viewPadding.bottom);
     final curve = CurvedAnimation(parent: _show, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
     final people = _e.people.map(_store.person).whereType<Person>().toList();
-    final when = 'Today · ${clock(context, _e.minute!)}${_e.weather == null ? '' : ' · ${_e.weather!.label(fahrenheit: _fahrenheit)}'}';
+    final when = 'Today · ${clock(context, _e.minute!)}';
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent, systemNavigationBarColor: Colors.transparent),
       child: PopScope(

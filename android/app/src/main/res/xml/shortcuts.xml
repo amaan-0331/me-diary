@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Hold AMN's icon: "Write in diary", the same card as the pencil widget. -->
+<!-- Hold Me's icon: "Write in diary", the same card as the pencil widget. -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
         android:shortcutId="quick_note"
@@ -9,7 +9,7 @@
         android:shortcutLongLabel="@string/quick_note_long">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetPackage="dev.amaan.amn"
-            android:targetClass="dev.amaan.amn.QuickNoteActivity" />
+            android:targetPackage="dev.amaan.diary"
+            android:targetClass="dev.amaan.diary.QuickNoteActivity" />
     </shortcut>
 </shortcuts>

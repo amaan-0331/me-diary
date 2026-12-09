@@ -1,10 +1,9 @@
-import 'package:amn_ui/amn_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 /// The diary's own look: a warm, dark page, amber for what you can do,
-/// Literata for your words and Inter for everything else. Quieter than the
-/// rest of AMN on purpose: this is somewhere to write.
+/// Literata for your words and Inter for everything else. Quiet on purpose:
+/// this is somewhere to write.
 abstract final class Tone {
   static const page = Color(0xFF121319);
   static const card = Color(0xFF1C1E27);
@@ -133,15 +132,16 @@ ThemeData diaryTheme() {
 
 final _theme = diaryTheme();
 
-/// Wraps a diary page: its theme, light status-bar icons, and the sky
-/// behind it paused (the diary's pages are opaque).
+/// Wraps a diary page: its theme and light status-bar icons, over a plain
+/// page.
 class DiaryPage extends StatelessWidget {
   const DiaryPage({super.key, required this.child});
 
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => DriftHide(
+  Widget build(BuildContext context) => ColoredBox(
+        color: Tone.page,
         child: Theme(
           data: _theme,
           child: AnnotatedRegion<SystemUiOverlayStyle>(

@@ -161,9 +161,9 @@ class _AssistantPageState extends State<AssistantPage> {
                 const SizedBox(height: 8),
                 Text(
                   others == 0
-                      ? 'AMN sends nothing anywhere. What you tell the assistant stays with that assistant.'
+                      ? 'Me sends nothing anywhere. What you tell the assistant stays with that assistant.'
                       : 'They list the ${others == 1 ? 'person' : '$others people'} already on your lines, so the assistant can build on them. '
-                          'AMN sends nothing anywhere itself.',
+                          'Me sends nothing anywhere itself.',
                   style: Txt.sans(12, color: Tone.faint, height: 1.45),
                 ),
                 const SizedBox(height: 22),

@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:amn_widgets/amn_widgets.dart';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -59,7 +58,6 @@ class _WritePageState extends State<WritePage> {
         Entry(id: DiaryStore.newId(), date: FuzzyDate.of(now), minute: now.hour * 60 + now.minute, written: now, people: [?widget.withPerson]);
     _inStore = !_isNew;
     _text = TextEditingController(text: _e.text)..addListener(_onText);
-    if (_isNew) _fetchWeather();
     WidgetsBinding.instance.addPostFrameCallback((_) => _startWith(widget.start));
   }
 
@@ -81,28 +79,6 @@ class _WritePageState extends State<WritePage> {
         if (mounted) _focus.requestFocus();
     }
   }
-
-  // The weather widget's latest reading, if it's recent.
-  Future<void> _fetchWeather() async {
-    try {
-      final placed = await WidgetBridge.listWidgets();
-      final now = DateTime.now().millisecondsSinceEpoch;
-      for (final w in placed.widgets) {
-        if (w.kind != 'weather' || w.tempC == null || w.condition == null) continue;
-        if (w.fetchedAt != null && now - w.fetchedAt! > 3 * 3600 * 1000) continue;
-        if (!mounted || !_isToday) return;
-        setState(() {
-          _e.weather = EntryWeather(tempC: w.tempC!, condition: w.condition!);
-          _fahrenheit = placed.fahrenheit;
-        });
-        return;
-      }
-    } catch (_) {
-      // No widgets bridge (tests, or not on Android): no weather.
-    }
-  }
-
-  bool _fahrenheit = false;
 
   bool get _isToday => _e.date.sameDay(DateTime.now());
 
@@ -304,7 +280,7 @@ class _WritePageState extends State<WritePage> {
                         if (_e.weather != null)
                           InfoChip(
                             icon: FluentIcons.weather_partly_cloudy_day_20_regular,
-                            label: _e.weather!.label(fahrenheit: _fahrenheit),
+                            label: _e.weather!.label(),
                             onRemove: () {
                               setState(() => _e.weather = null);
                               _changed();

@@ -1,0 +1,47 @@
+name: me_diary
+description: "Me: a private diary, and your life in lines."
+publish_to: "none"
+
+# versionName+versionCode. Releases are tagged v<versionName> (.github/workflows/release.yml).
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.12.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.13.0
+  fluentui_system_icons: ^1.1.273
+  path_provider: ^2.1.6
+  image_picker: ^1.2.4
+  # Updates from GitHub Releases and Shorebird (lib/update/). 0.2.0:
+  self_updater:
+    git:
+      url: https://github.com/amaan-0331/self_updater.git
+      ref: 37cffb622553b7183d6d713dc4545e0a72fb7229
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+
+  # The diary's type: Literata for what you write, Inter for the rest (both SIL OFL 1.1, see third_party/).
+  fonts:
+    - family: Literata
+      fonts:
+        - asset: assets/fonts/Literata-Regular.ttf
+        - asset: assets/fonts/Literata-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Literata-Italic.ttf
+          style: italic
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
