@@ -135,7 +135,7 @@ void main() {
     await t.enterText(find.byType(TextField).first, '');
     await t.pumpAndSettle();
 
-    await t.tap(find.text('Lines').last);
+    await t.tap(find.text('Life').last);
     await t.pump();
     DiaryScope.nav(nav.currentContext!).go(1, linesAt: 2014.55);
     for (var i = 0; i < 30; i++) {
@@ -174,7 +174,7 @@ void main() {
     await open(t, EditPersonPage.route(id('Mom')));
     expect(find.text('What you call them'), findsOneWidget);
     await _shot(t, '09-edit');
-    await t.scrollUntilVisible(find.text('Partner of Dad'), 200, scrollable: find.ancestor(of: find.text('Line colour'), matching: find.byType(Scrollable)).first);
+    await t.scrollUntilVisible(find.text('Partner of Dad'), 200, scrollable: find.ancestor(of: find.text('Colour'), matching: find.byType(Scrollable)).first);
     expect(find.text('Partner of Dad'), findsOneWidget);
 
     await open(t, AddConnectionPage.route(id('Mom')));
@@ -324,7 +324,7 @@ void main() {
     await t.pump(const Duration(milliseconds: 600));
     await _shot(t, '28-left-sheet');
     await close();
-    await t.scrollUntilVisible(find.text('Partner of Dad'), 200, scrollable: find.ancestor(of: find.text('Line colour'), matching: find.byType(Scrollable)).first);
+    await t.scrollUntilVisible(find.text('Partner of Dad'), 200, scrollable: find.ancestor(of: find.text('Colour'), matching: find.byType(Scrollable)).first);
     await t.tap(find.text('Partner of Dad'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 600));
@@ -332,7 +332,7 @@ void main() {
     await close();
     await t.drag(find.text('Partner of Dad'), const Offset(0, -600));
     await t.pump(const Duration(milliseconds: 600));
-    await t.tap(find.textContaining('Remove Mom from'));
+    await t.tap(find.text('Remove Mom'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 600));
     await _shot(t, '30-confirm');
@@ -341,7 +341,7 @@ void main() {
 
     // From your own page, the connection reads "Layla & you".
     await open(t, EditPersonPage.route(store.you.id));
-    await t.scrollUntilVisible(find.text('Partner of Layla'), 200, scrollable: find.ancestor(of: find.text('Line colour'), matching: find.byType(Scrollable)).first);
+    await t.scrollUntilVisible(find.text('Partner of Layla'), 200, scrollable: find.ancestor(of: find.text('Colour'), matching: find.byType(Scrollable)).first);
     await t.tap(find.text('Partner of Layla'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 600));
@@ -402,7 +402,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.textContaining('Your diary is empty'), findsOneWidget);
     await _shot(t, '00-empty-today');
-    await t.tap(find.text('Lines').last);
+    await t.tap(find.text('Life').last);
     await t.pump(const Duration(milliseconds: 500));
     expect(find.text('Your life, as lines'), findsOneWidget);
     await _shot(t, '00-empty-lines');
@@ -437,7 +437,7 @@ void main() {
     ));
     nav.currentState!.push(DiaryShell.route());
     await t.pumpAndSettle();
-    await t.tap(find.text('Lines').last);
+    await t.tap(find.text('Life').last);
     await t.pump(const Duration(milliseconds: 500));
     await t.tap(find.text('Ask an assistant'));
     await t.pump();

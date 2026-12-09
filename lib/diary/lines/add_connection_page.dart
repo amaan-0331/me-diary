@@ -322,7 +322,7 @@ class _AddConnectionPageState extends State<AddConnectionPage> {
         ChoiceRow(
           color: Tone.amber,
           title: 'Someone new: ${_q.text.trim()}',
-          sub: 'Adds them to your lines',
+          sub: 'Adds them to your people',
           on: _newName == _q.text.trim(),
           onTap: () => setState(() {
             _newName = _q.text.trim();
@@ -504,7 +504,7 @@ class _AddConnectionPageState extends State<AddConnectionPage> {
         ],
         const SizedBox(height: 12),
         Text(
-          sinceWhy.isNotEmpty || untilWhy.isNotEmpty ? 'Filled in from the lines you already have. Tap to change.' : 'A year is enough. You can change it later.',
+          sinceWhy.isNotEmpty || untilWhy.isNotEmpty ? 'Filled in from the people you already have. Tap to change.' : 'A year is enough. You can change it later.',
           style: Txt.sans(12, color: Tone.faint, height: 1.45),
         ),
         const SizedBox(height: 12),

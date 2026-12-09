@@ -117,7 +117,7 @@ class _AssistantPageState extends State<AssistantPage> {
     final n = plan?.added.length ?? 0;
     final changes = (plan?.changed.length ?? 0) + ((plan?.youChanges.isEmpty ?? true) ? 0 : 1);
     final action = plan == null || plan.isEmpty
-        ? 'Add to my lines'
+        ? 'Add them'
         : n > 0
             ? (n == 1 ? 'Add 1 person' : 'Add $n people')
             : changes > 0
@@ -162,7 +162,7 @@ class _AssistantPageState extends State<AssistantPage> {
                 Text(
                   others == 0
                       ? 'Me sends nothing anywhere. What you tell the assistant stays with that assistant.'
-                      : 'They list the ${others == 1 ? 'person' : '$others people'} already on your lines, so the assistant can build on them. '
+                      : 'They list the ${others == 1 ? 'person' : '$others people'} already in your people, so the assistant can build on them. '
                           'Me sends nothing anywhere itself.',
                   style: Txt.sans(12, color: Tone.faint, height: 1.45),
                 ),
@@ -232,7 +232,7 @@ class _AssistantPageState extends State<AssistantPage> {
         Padding(
           padding: const EdgeInsets.only(top: 16),
           child: Text(
-            plan.already > 0 ? 'Everything in this reply is already on your lines.' : 'Nothing in this reply can be added.',
+            plan.already > 0 ? 'Everyone in this reply is already in your people.' : 'Nothing in this reply can be added.',
             style: Txt.sans(14, color: Tone.sub, height: 1.5),
           ),
         ),

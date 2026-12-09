@@ -33,7 +33,7 @@ Three tabs:
 
 - **Diary**: write about today, or place an old memory as roughly as you remember it (a day,
   a month, a year or "around").
-- **Lines**: your life and your people as animated lines. Partners twine together, children
+- **Life**: your life and your people, drawn as animated lines. Partners twine together, children
   branch off their parents, and tagged memories light up on each person's line.
 - **Browse**: search, a calendar, and filters by person, place, photos and feeling.
 

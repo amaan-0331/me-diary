@@ -301,7 +301,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   _Row(
                     icon: FluentIcons.food_cake_24_regular,
                     title: 'Your birthday',
-                    sub: store.you.since?.label ?? 'Not set: Lines starts your line at your first entry',
+                    sub: store.you.since?.label ?? 'Not set: your line starts at your first entry',
                     onTap: _birthday,
                   ),
                   const SizedBox(height: 24),

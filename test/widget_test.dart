@@ -11,7 +11,7 @@ void main() {
     await tester.pumpWidget(DiaryScope(store: store, child: const MeApp()));
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('Diary'), findsOneWidget);
-    expect(find.text('Lines'), findsOneWidget);
+    expect(find.text('Life'), findsOneWidget);
     expect(find.text('Browse'), findsOneWidget);
   });
 }

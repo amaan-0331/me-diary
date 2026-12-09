@@ -123,7 +123,7 @@ class _PeoplePageState extends State<PeoplePage> {
                   Padding(
                     padding: const EdgeInsets.only(top: 16),
                     child: Text(
-                      'Add the people who matter: family, friends, anyone with a place in your story. Each gets a line.',
+                      'Add the people who matter: family, friends, anyone with a place in your story. Each gets their own line in Life.',
                       style: Txt.sans(14, color: Tone.sub, height: 1.5),
                     ),
                   ),

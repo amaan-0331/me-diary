@@ -314,7 +314,7 @@ class _EditPersonPageState extends State<EditPersonPage> {
                     ),
                   ],
                   const SizedBox(height: 16),
-                  _FieldLabel('Line colour'),
+                  _FieldLabel('Colour'),
                   Wrap(
                     spacing: 6,
                     runSpacing: 10,
@@ -432,7 +432,7 @@ class _EditPersonPageState extends State<EditPersonPage> {
                       child: TextButton.icon(
                         onPressed: () => _delete(p),
                         icon: const Icon(FluentIcons.delete_20_regular, size: 18, color: Color(0xFFF2766B)),
-                        label: Text('Remove ${_nameOr(p)} from your lines', style: Txt.sans(14, color: const Color(0xFFF2766B), weight: FontWeight.w500)),
+                        label: Text('Remove ${_nameOr(p)}', style: Txt.sans(14, color: const Color(0xFFF2766B), weight: FontWeight.w500)),
                       ),
                     ),
                   ],

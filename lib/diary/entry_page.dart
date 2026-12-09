@@ -207,7 +207,7 @@ class _OnTheirLine extends StatelessWidget {
                     children: [
                       Text('On $names', style: Txt.sans(14, weight: FontWeight.w600)),
                       const SizedBox(height: 2),
-                      Text('Memory $n with ${first.called} · see it in Lines', style: Txt.sans(13, color: Tone.sub)),
+                      Text('Memory $n with ${first.called} · see it in Life', style: Txt.sans(13, color: Tone.sub)),
                     ],
                   ),
                 ),

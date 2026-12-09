@@ -122,7 +122,7 @@ class _LinesPageState extends State<LinesPage> {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('LINES', style: Txt.caps(size: 13)),
+                          Text('YOUR LIFE', style: Txt.caps(size: 13)),
                           const SizedBox(height: 2),
                           Text('${s.t.floor()}', style: Txt.serif(40, height: 1.1)),
                           Text(
@@ -550,7 +550,7 @@ class _StartCard extends StatelessWidget {
             Text(
               alone
                   ? 'Add the people in your life. Partners twine together, children branch off their parents, and every memory you tag lights up on their line.'
-                  : 'Add your birthday so Lines can say how old you were.',
+                  : 'Add your birthday so Me can say how old you were.',
               style: Txt.sans(13, color: Tone.sub, height: 1.45),
             ),
             const SizedBox(height: 12),

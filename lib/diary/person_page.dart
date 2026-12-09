@@ -62,7 +62,7 @@ class PersonPage extends StatelessWidget {
                   const Spacer(),
                   TextButton(
                     onPressed: () => Navigator.push(context, EditPersonPage.route(id)),
-                    child: Text('Edit line', style: Txt.sans(15, color: Tone.soft, weight: FontWeight.w500)),
+                    child: Text('Edit', style: Txt.sans(15, color: Tone.soft, weight: FontWeight.w500)),
                   ),
                 ],
               ),

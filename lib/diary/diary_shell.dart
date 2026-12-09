@@ -9,7 +9,7 @@ import 'theme.dart';
 import 'today_page.dart';
 import 'widgets.dart';
 
-/// The diary: Diary, Lines and Browse, a tab each.
+/// The diary: Diary, Life and Browse, a tab each.
 class DiaryShell extends StatefulWidget {
   const DiaryShell({super.key});
 
@@ -97,7 +97,7 @@ class _NavBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final items = [
       (const Icon(FluentIcons.book_24_regular), 'Diary'),
-      (const LinesIcon(), 'Lines'),
+      (const LinesIcon(), 'Life'),
       (const Icon(FluentIcons.calendar_ltr_24_regular), 'Browse'),
     ];
     return Container(
