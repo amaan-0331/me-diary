@@ -85,14 +85,14 @@ Me updates itself without a store (`lib/update/`, package `self_updater`), like 
 - **Patch** (Dart-only changes): add a `## Patch <n>` section to
   `docs/releases/<version>-patches.md`, push, then Actions → Patch → Run workflow.
 
-Secrets: `ME_KEYSTORE_BASE64`, `ME_KEYSTORE_PASSWORD`, `ME_KEY_ALIAS`, `ME_KEY_PASSWORD` (the
-release key is `~/keystores/me-release.jks`, its password beside it). `ME_CERT_SHA256` in
-`release.yml` is that key's certificate SHA-256.
+Secrets: `ME_KEYSTORE_BASE64`, `ME_KEYSTORE_PASSWORD`, `ME_KEY_ALIAS`, `ME_KEY_PASSWORD` and
+`SHOREBIRD_TOKEN`. The release key is `~/keystores/me-release.jks`, its password beside it;
+`ME_CERT_SHA256` in `release.yml` is its certificate's SHA-256.
 
-Shorebird needs no stored key: the workflows sign in with GitHub's OIDC token
-(`permissions: id-token: write`, `SHOREBIRD_PROJECT_ID`) as the organization's "GitHub Actions"
-service account. Its trust rules allow `release.yml` on tags `v*` and `patch.yml` on `main`
-(`shorebird service-accounts trust list "GitHub Actions"`).
+`SHOREBIRD_TOKEN` is an API key of the Shorebird organization's "GitHub Actions" service
+account ([console](https://console.shorebird.dev) → Settings → Service accounts → API keys). Make
+a new one before it expires. (Signing in by GitHub's OIDC token instead needs a paid Shorebird
+plan.)
 
 The workflows build with Flutter 3.50.2. Only APKs from Shorebird releases accept patches, so
 install one from GitHub Releases rather than a local build.

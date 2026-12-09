@@ -16,9 +16,7 @@
 #   ME_KEYSTORE_PASSWORD   its password
 #   ME_KEY_ALIAS           me
 #   ME_KEY_PASSWORD        the same password
-# Shorebird: no key. The job signs in with GitHub's OIDC token as the
-# "GitHub Actions" service account, whose trust rule allows this workflow on
-# tags v* (see README → Updates).
+#   SHOREBIRD_TOKEN        a Shorebird service account key (see README → Updates)
 name: Release
 
 on:
@@ -28,14 +26,11 @@ on:
 
 permissions:
   contents: write
-  id-token: write # Shorebird sign-in (OIDC)
 
 concurrency:
   group: release-${{ github.ref }}
 
 env:
-  # Shorebird organization the app belongs to; with id-token: write, the CLI signs in by itself.
-  SHOREBIRD_PROJECT_ID: '7682'
   # Me's release certificate (me-release.jks). A build signed with anything
   # else can't install over Me, so the workflow stops instead.
   ME_CERT_SHA256: fa837a446f7cb28ae23770c20116c30a88d7fb2bad2005937412ca213a00a561
@@ -107,6 +102,7 @@ jobs:
           ME_KEYSTORE_PASSWORD: ${{ secrets.ME_KEYSTORE_PASSWORD }}
           ME_KEY_ALIAS: ${{ secrets.ME_KEY_ALIAS }}
           ME_KEY_PASSWORD: ${{ secrets.ME_KEY_PASSWORD }}
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
         run: |
           # Unset optional secrets arrive as empty strings; let Gradle use its defaults.
           for v in ME_KEYSTORE_PASSWORD ME_KEY_ALIAS ME_KEY_PASSWORD; do
@@ -115,6 +111,9 @@ jobs:
           if [ "$GITHUB_REF_TYPE" != tag ]; then
             # A test build: no Shorebird release, which would claim this version.
             flutter build apk --release
+          elif [ -z "$SHOREBIRD_TOKEN" ]; then
+            echo "::error::Add the SHOREBIRD_TOKEN secret (see the top of this file)"
+            exit 1
           else
             # A Shorebird release, so Dart-only changes can follow as patches.
             shorebird release android --artifact apk --flutter-version=3.50.2
