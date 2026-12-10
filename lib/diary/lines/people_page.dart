@@ -10,9 +10,9 @@ import '../widgets.dart';
 import 'assistant_page.dart';
 import 'check_people.dart';
 import 'edit_person_page.dart';
-import 'family_file.dart';
 import 'layout.dart';
 import 'lines_page.dart';
+import 'send_people_page.dart';
 
 /// Everyone on your lines, grouped, with the lines themselves still moving
 /// above the list.
@@ -41,10 +41,10 @@ class _PeoplePageState extends State<PeoplePage> {
     Navigator.push(context, EditPersonPage.route(p.id, isNew: true));
   }
 
-  /// Sharing people with family: send yours, or bring in theirs.
+  /// Sharing people with family or friends: send yours, or bring in theirs.
   Future<void> _family() async {
     final store = DiaryScope.read(context);
-    final family = store.people.where((p) => !p.isYou && p.group == PersonGroup.family && p.name.trim().isNotEmpty).length;
+    final family = store.people.where((p) => !p.isYou && p.name.trim().isNotEmpty).length;
     final pick = await showSheet<int>(
       context,
       Column(
@@ -52,10 +52,10 @@ class _PeoplePageState extends State<PeoplePage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SheetHandle(),
-          sheetTitle('Share with family', 'Only names, dates and who’s who. Never your entries, photos or places.'),
+          sheetTitle('Share people', 'Only names, dates and who’s who. Never your entries, photos or places.'),
           const SizedBox(height: 8),
           for (final (i, icon, title, sub) in [
-            (0, FluentIcons.share_android_24_regular, 'Send yours', family == 0 ? 'Add some family first.' : 'Your family, ${family == 1 ? '1 person' : '$family people'}, to someone who uses Me.'),
+            (0, FluentIcons.share_android_24_regular, 'Send yours', family == 0 ? 'Add some people first.' : 'Pick who, family or friends, and send them to someone who uses Me.'),
             (1, FluentIcons.people_community_add_24_regular, 'Add theirs', 'Share what they sent to Me, or copy it and tap here.'),
           ])
             Builder(
@@ -74,7 +74,7 @@ class _PeoplePageState extends State<PeoplePage> {
     );
     if (!mounted || pick == null) return;
     if (pick == 0) {
-      await Handoff.send(familyMessage(store));
+      await Navigator.push(context, SendPeoplePage.route());
       return;
     }
     final text = await Handoff.clipboard();
@@ -129,7 +129,7 @@ class _PeoplePageState extends State<PeoplePage> {
                 const Spacer(),
                 RoundButton(
                   icon: FluentIcons.people_community_24_regular,
-                  label: 'Share with family',
+                  label: 'Share people',
                   size: 40,
                   onTap: _family,
                 ),

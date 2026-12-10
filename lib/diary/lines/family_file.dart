@@ -4,17 +4,20 @@ import '../model.dart';
 import '../store.dart';
 import 'assistant.dart';
 
-/// Your people, to send to someone in your family who also uses Me, so
-/// they don't type the family in again: your family (not friends) and how
-/// they're connected. Never an entry, a photo or a place.
+/// Your people, to send to someone who also uses Me, so they don't type
+/// them in again: the people you pick ([only]; your family when not given)
+/// and how they're connected. Never an entry, a photo or a place.
 ///
 /// It's a message with the file in a code block, like an assistant's reply,
 /// and it comes in the same ways: shared to Me, or copied. The person who
-/// gets it says which one of the family they are, and everyone is placed
+/// gets it says which one of the people they are, and everyone is placed
 /// around them ([FamilyFile.replyFor]).
-String familyMessage(DiaryStore store) {
+String familyMessage(DiaryStore store, {Set<String>? only}) {
   final you = store.you;
-  final family = [for (final p in store.people) if (!p.isYou && p.group == PersonGroup.family && p.name.trim().isNotEmpty) p];
+  final family = [
+    for (final p in store.people)
+      if (!p.isYou && p.name.trim().isNotEmpty && (only == null ? p.group == PersonGroup.family : only.contains(p.id))) p,
+  ];
   final ids = {you.id, for (final p in family) p.id};
   String key(String id) => id == you.id ? _sender : id;
   final json = <String, Object?>{
@@ -27,13 +30,15 @@ String familyMessage(DiaryStore store) {
           'id': p.id,
           'name': p.name,
           if (p.nickname != null) 'nickname': p.nickname,
-          if (p.since != null) 'born': replyDate(p.since!),
+          'group': p.group.name,
+          // When a friend and you met is yours, not theirs: only a birth goes.
+          if (p.since != null && p.group == PersonGroup.family) 'born': replyDate(p.since!),
           if (p.left == Left.passed) 'died': p.leftAt == null ? true : replyDate(p.leftAt!),
         },
     ],
     'connections': [
       for (final c in store.connections)
-        if (ids.contains(c.a) && ids.contains(c.b) && c.kind != Kind.friend)
+        if (ids.contains(c.a) && ids.contains(c.b))
           {
             'kind': c.kind.name,
             'a': key(c.a),
@@ -113,12 +118,22 @@ class FamilyFile {
       return out;
     }
 
+    // The sender is to you what you are to them: family to their family, a
+    // friend to their friend. To a friend, the sender's family is no one's
+    // family: they're people the friend knows.
+    final yours = '${mine['group'] ?? 'family'}';
+    String group(Map p) {
+      if ('${p['id']}' == _sender) return yours;
+      final g = '${p['group'] ?? 'family'}';
+      return yours != 'family' && g == 'family' ? 'other' : g;
+    }
+
     final json = {
       'me': 'lines',
       'you': {'name': mine['name'], 'born': ?mine['born']},
       'people': [
         for (final p in (_json['people'] as List).cast<Map>())
-          if ('${p['id']}' != me) {...person(p), 'group': 'family'},
+          if ('${p['id']}' != me) {...person(p), 'group': group(p)},
       ],
       'connections': [
         for (final c in links) {...c.cast<String, Object?>(), 'a': key(c['a']), 'b': key(c['b'])},

@@ -13,6 +13,7 @@ import 'package:me_diary/diary/diary_shell.dart';
 import 'package:me_diary/diary/first_run/people_step.dart';
 import 'package:me_diary/diary/handoff.dart';
 import 'package:me_diary/diary/lines/family_file.dart';
+import 'package:me_diary/diary/lines/send_people_page.dart';
 import 'package:me_diary/diary/model.dart';
 import 'package:me_diary/diary/store.dart';
 
@@ -355,5 +356,73 @@ void main() {
     expect(Handoff.looksLikeList(jsonEncode({'me': 'people', 'people': []})), isTrue);
     expect(Handoff.looksLikeList('# Help me fill in my Life in the Me app\n"me": "lines"'), isFalse);
     expect(Handoff.looksLikeList('hello'), isFalse);
+  });
+
+  testWidgets('sending people: family ticked, friends picked', (t) async {
+    t.view.physicalSize = const Size(390 * 3, 844 * 3);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    final store = (await t.runAsync(sampleStore))!;
+    final nav = GlobalKey<NavigatorState>();
+    await t.pumpWidget(RepaintBoundary(
+      key: _key,
+      child: DiaryScope(store: store, child: MaterialApp(navigatorKey: nav, debugShowCheckedModeBanner: false, home: const SizedBox())),
+    ));
+    nav.currentState!.push(SendPeoplePage.route());
+    await _settle(t);
+    expect(find.text('Who to send'), findsOneWidget);
+    expect(find.text('Send 6 people'), findsOneWidget, reason: 'the family, ticked');
+    await t.tap(find.text('Zara'));
+    await t.pump();
+    await t.tap(find.text('Grandpa'));
+    await t.pump();
+    await _shot(t, 's1-who-to-send');
+    expect(find.text('Send 6 people'), findsOneWidget);
+    await t.tap(find.text('Send 6 people'));
+    await _settle(t);
+    final text = sent.single['text']! as String;
+    expect(text, contains('Zara'));
+    expect(text, isNot(contains('Grandpa')));
+    expect(text, isNot(contains('Imran')));
+
+    expect(find.text('Who to send'), findsNothing, reason: 'closed once sent');
+
+    // Friends: All, then None.
+    nav.currentState!.push(SendPeoplePage.route());
+    await _settle(t);
+    await t.tap(find.text('All').last);
+    await t.pump();
+    expect(find.text('Send 9 people'), findsOneWidget);
+    await t.tap(find.text('None').first);
+    await t.pump();
+    expect(find.text('Send 3 people'), findsOneWidget);
+  });
+
+  test('friends in what was sent: a friend to the wife, the family to a friend', () async {
+    final noor = await sampleStore();
+    noor.putPerson(noor.you..name = 'Noor');
+    String id(String name) => noor.people.firstWhere((p) => p.name == name).id;
+    final file = FamilyFile.read(familyMessage(noor, only: {id('Layla'), id('Mom'), id('Zara'), id('Imran')}))!;
+    expect(file.people.map((p) => p.name), ['Noor', 'Mom', 'Layla', 'Imran', 'Zara']);
+    expect(file.people.firstWhere((p) => p.name == 'Zara').born, isNull, reason: 'when Noor met her is Noor’s');
+
+    DiaryStore take(String me) {
+      final s = DiaryStore.memory();
+      file.replyFor(s, id(me)).applyTo(s);
+      return s;
+    }
+
+    PersonGroup group(DiaryStore s, String name) => s.people.firstWhere((p) => p.name == name).group;
+
+    final layla = take('Layla');
+    expect(group(layla, 'Noor'), PersonGroup.family);
+    expect(group(layla, 'Mom'), PersonGroup.family);
+    expect(group(layla, 'Zara'), PersonGroup.friend);
+    expect(layla.people.firstWhere((p) => p.name == 'Zara').since, isNull);
+
+    final imran = take('Imran');
+    expect(group(imran, 'Noor'), PersonGroup.friend);
+    expect(group(imran, 'Mom'), PersonGroup.other);
+    expect(group(imran, 'Zara'), PersonGroup.friend);
   });
 }
