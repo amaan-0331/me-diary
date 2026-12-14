@@ -273,6 +273,14 @@ class DiaryStore extends ChangeNotifier {
     await flush();
   }
 
+  /// Remembers a setting nothing on screen shows: saved, without a rebuild.
+  void note(String key, Object value) {
+    settings[key] = value;
+    if (!saves) return;
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(milliseconds: 400), flush);
+  }
+
   void setSetting(String key, Object? value) {
     if (value == null) {
       settings.remove(key);

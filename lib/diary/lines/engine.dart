@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../model.dart';
+import '../sky/sky.dart';
 import '../theme.dart';
 import 'layout.dart';
 
@@ -90,6 +91,9 @@ class LinesController extends ChangeNotifier {
   Set<String>? _snapTo;
 
   late final ValueNotifier<LinesStatus> status;
+
+  /// The sky behind the lines, moving a little as they do.
+  final sky = SkyController();
   final caption = ValueNotifier<LineMemory?>(null);
   final playingNow = ValueNotifier<bool>(false);
 
@@ -191,6 +195,7 @@ class LinesController extends ChangeNotifier {
       if (u >= 1) _camMove = null;
     }
     offCenter.value = cam.abs() > 16;
+    sky.at = Offset(-cam, t * base);
     _report();
     // Nothing on screen moves by itself, so only repaint when something did.
     if (t != _drawnT || cam != _drawnCam) {
@@ -307,6 +312,7 @@ class LinesController extends ChangeNotifier {
     playingNow.dispose();
     selected.dispose();
     offCenter.dispose();
+    sky.dispose();
     super.dispose();
   }
 }
@@ -389,8 +395,13 @@ class _LinesViewState extends State<LinesView> with SingleTickerProviderStateMix
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
-    final paint = RepaintBoundary(
-      child: CustomPaint(painter: _LinesPainter(c), size: Size.infinite),
+    // The sky has its own layer, so its rare moments never redraw the lines.
+    final paint = Stack(
+      fit: StackFit.expand,
+      children: [
+        Sky(controller: c.sky),
+        RepaintBoundary(child: CustomPaint(painter: _LinesPainter(c), size: Size.infinite)),
+      ],
     );
     if (!widget.interactive) return paint;
     return Listener(
@@ -588,7 +599,7 @@ class _LinesPainter extends CustomPainter {
     c.labelHits.clear();
     c.edgeHits.clear();
 
-    canvas.drawRect(Offset.zero & size, Paint()..color = Tone.page);
+    // No fill: the sky (LinesView) is behind.
     final yTop = t + nowY / ppy, yBot = t - (h - nowY) / ppy;
 
     // Ruled years.

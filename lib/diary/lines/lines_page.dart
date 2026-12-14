@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,6 +11,7 @@ import '../person_page.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../when_sheet.dart';
+import '../sky/wish.dart';
 import '../widgets.dart';
 import 'assistant_page.dart';
 import 'edit_person_page.dart';
@@ -30,6 +34,7 @@ class _LinesPageState extends State<LinesPage> {
   int _revision = -1;
   bool _touched = false;
   DiaryNav? _nav;
+  Timer? _wish;
 
   @override
   void didChangeDependencies() {
@@ -58,11 +63,25 @@ class _LinesPageState extends State<LinesPage> {
       _touched = true;
       _c?.goTo(at, duration: 1.1);
     }
+    _maybeWish();
+  }
+
+  /// Now and then, for someone who writes most days, a meteor crosses the
+  /// sky a little while after they open their life. At most once a day.
+  void _maybeWish() {
+    _wish?.cancel();
+    if (_nav!.tab != 1 || !wishEarned(DiaryScope.read(context), DateTime.now())) return;
+    _wish = Timer(Duration(seconds: 6 + math.Random().nextInt(14)), () {
+      if (!mounted || _nav!.tab != 1 || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+      final store = DiaryScope.read(context), now = DateTime.now();
+      if (wishEarned(store, now) && (_c?.sky.wish() ?? false)) wishSeen(store, now);
+    });
   }
 
   @override
   void dispose() {
     _nav?.removeListener(_onNav);
+    _wish?.cancel();
     _c?.dispose();
     super.dispose();
   }
