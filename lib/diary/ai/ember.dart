@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme.dart';
@@ -218,96 +217,4 @@ class EmberDot extends StatelessWidget {
       boxShadow: glow ? [BoxShadow(color: Tone.amber.withValues(alpha: .35), blurRadius: size)] : null,
     ),
   );
-}
-
-/// Text that inks in as it grows: each new piece appears amber and cools to
-/// the page's cream over a moment, as if just written. Colour only, no
-/// glow: it's written while the AI works on the GPU, and a blurred shadow
-/// on each new word made the screen late to draw.
-class InkText extends StatefulWidget {
-  const InkText(this.text, {super.key, required this.style, this.live = false});
-
-  final String text;
-  final TextStyle style;
-
-  /// Still being written: new text inks in. Otherwise it's simply there.
-  final bool live;
-
-  @override
-  State<InkText> createState() => _InkTextState();
-}
-
-class _InkTextState extends State<InkText> with SingleTickerProviderStateMixin {
-  static const _fade = Duration(milliseconds: 650);
-
-  /// Everything before this has cooled: drawn as plain text, in one run.
-  var _settled = 0;
-
-  /// Where each piece still cooling ends, and when it came.
-  final _pieces = <(int, Duration)>[];
-  late final Ticker _ticker = createTicker((now) {
-    _now = now;
-    if (_pieces.isNotEmpty && now - _pieces.last.$2 > _fade) _ticker.stop();
-    setState(() {});
-  });
-  var _now = Duration.zero;
-  var _still = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _still = MediaQuery.disableAnimationsOf(context);
-  }
-
-  @override
-  void didUpdateWidget(InkText old) {
-    super.didUpdateWidget(old);
-    if (!widget.live || _still) return;
-    if (!widget.text.startsWith(old.text)) {
-      _pieces.clear();
-      _settled = 0;
-      return;
-    }
-    if (widget.text.length > old.text.length) {
-      if (_pieces.isEmpty && _settled == 0) _settled = old.text.length;
-      // Pieces that have cooled join the plain run. Only now, when the text
-      // has to be laid out again anyway; between pieces only colours change.
-      while (_pieces.isNotEmpty && _now - _pieces.first.$2 >= _fade) {
-        _settled = _pieces.removeAt(0).$1;
-      }
-      _pieces.add((widget.text.length, _now));
-      if (!_ticker.isActive) _ticker.start();
-    }
-  }
-
-  @override
-  void dispose() {
-    _ticker.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final base = widget.style.color ?? Tone.text;
-    final text = widget.text;
-    if (_pieces.isEmpty) return Text(text, style: widget.style);
-    final from0 = math.min(_settled, text.length);
-    final spans = <TextSpan>[if (from0 > 0) TextSpan(text: text.substring(0, from0))];
-    var from = from0;
-    for (final (end, at) in _pieces) {
-      if (end <= from || end > text.length) continue;
-      final age = _now - at;
-      final e = Curves.easeOutCubic.transform((age.inMicroseconds / _fade.inMicroseconds).clamp(0.0, 1.0));
-      final warm = Color.lerp(Tone.amber, base, e)!.withValues(alpha: (e / .35).clamp(0.0, 1.0) * base.a);
-      spans.add(
-        TextSpan(
-          text: text.substring(from, end),
-          style: TextStyle(color: warm),
-        ),
-      );
-      from = end;
-    }
-    if (from < text.length) spans.add(TextSpan(text: text.substring(from)));
-    return Text.rich(TextSpan(style: widget.style, children: spans));
-  }
 }

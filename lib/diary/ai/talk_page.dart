@@ -1,13 +1,15 @@
 import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/services.dart';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../telemetry/telemetry.dart';
 import '../handoff.dart';
 import '../model.dart';
-import '../sky/sky.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -21,7 +23,17 @@ import 'talk_models_page.dart';
 import 'talks.dart';
 
 /// Talk it through: a friend-like AI, on this phone, that knows a little of
-/// your diary. Under the night sky; its replies ink in as they're written.
+/// your diary.
+///
+/// Built around the phone's graphics chip, which the AI uses while it loads
+/// and writes, so the screen draws as little as it can then:
+/// - a plain page, with nothing laid over the words (no masks, no blurs);
+/// - a talk that grows up from where you write, so nothing scrolls after
+///   the reply;
+/// - the reply's words landing in small batches, about ten a second, with
+///   no frames drawn in between;
+/// - the moving parts (the ember turning, the ripple when a reply is done)
+///   only while it's idle.
 class TalkPage extends StatefulWidget {
   const TalkPage({super.key, this.entryId, this.talkId, this.fresh = false, this.backend});
 
@@ -55,31 +67,34 @@ class TalkPage extends StatefulWidget {
 class _TalkPageState extends State<TalkPage> {
   TalkController? _c;
   final _scroll = ScrollController();
-  final _sky = SkyController();
   final _input = TextEditingController();
   final _focus = FocusNode();
 
   /// What's in the box, to tell a key pressed from the cursor moving.
   var _typed = '';
 
-  /// Following the reply down as it's written, unless you've scrolled up.
-  var _follow = true;
-  var _dragged = false;
-  Timer? _following;
+  /// At (or near) the newest line. Scrolled up to read, the reply's new
+  /// words wait (nothing is drawn) and a pill offers the way back down.
+  final _atEnd = ValueNotifier(true);
 
-  /// The list, kept as it is when the fade over it comes and goes.
-  final _list = GlobalKey();
+  /// Your message just sent: it slides up into place.
+  TalkLine? _sent;
+
+  /// The reply being written a moment ago, and the one that just finished:
+  /// its mark ripples once.
+  TalkLine? _wasLive;
+  TalkLine? _finished;
+  Timer? _settle;
 
   @override
   void initState() {
     super.initState();
-    _scroll.addListener(() => _sky.at = Offset(0, -_scroll.offset * .6));
+    _scroll.addListener(() => _atEnd.value = !_scroll.hasClients || _scroll.offset < 48);
+    // Only the composer draws again as you type: it listens itself.
     _input.addListener(() {
-      if (_input.text != _typed) {
-        if (_input.text.length > _typed.length) Telemetry.typed();
-        _typed = _input.text;
-      }
-      setState(() {});
+      if (_input.text == _typed) return;
+      if (_input.text.length > _typed.length) Telemetry.typed();
+      _typed = _input.text;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => _begin());
   }
@@ -99,51 +114,33 @@ class _TalkPageState extends State<TalkPage> {
     if (!mounted) return;
     final old = _c;
     final c = TalkController(store, resume: resume, about: about, backend: widget.backend ?? const NativeTalkBackend())..addListener(_changed);
-    c.written.addListener(_words);
-    setState(() => _c = c);
+    setState(() {
+      _c = c;
+      _sent = _wasLive = _finished = null;
+    });
     old?.removeListener(_changed);
-    old?.written.removeListener(_words);
     old?.dispose();
+    if (_scroll.hasClients) _scroll.jumpTo(0);
     await c.loadNudgeState();
     await c.open();
-    _toEnd(jump: true);
   }
 
   void _changed() {
-    setState(() {});
-    if (_follow) _toEnd();
-  }
-
-  /// More of the reply: only it is drawn again (it listens itself), and the
-  /// list follows it down a few times a second rather than at every word.
-  void _words() {
-    if (!_follow || _following != null) return;
-    _following = Timer(const Duration(milliseconds: 120), () {
-      _following = null;
-      if (mounted && _follow) _toEnd();
-    });
-  }
-
-  /// Only your own scrolling decides whether the list follows the reply:
-  /// up and away stops it, back to the end starts it again.
-  bool _scrolled(ScrollNotification n) {
-    if (n is ScrollStartNotification) _dragged = n.dragDetails != null;
-    if ((n is ScrollUpdateNotification && n.dragDetails != null) || (n is ScrollEndNotification && _dragged)) {
-      _follow = n.metrics.maxScrollExtent - n.metrics.pixels < 80;
+    final c = _c!;
+    final was = _wasLive;
+    _wasLive = c.live;
+    // A reply written to the end (not stopped, not one of the app's own):
+    // a ripple from its mark and a light tap, now the AI's done with the GPU.
+    if (was != null && c.live == null && !was.stopped && !was.fixed && was.text.trim().isNotEmpty) {
+      _finished = was;
+      _sent = null;
+      HapticFeedback.lightImpact();
+      _settle?.cancel();
+      _settle = Timer(const Duration(seconds: 2), () {
+        if (mounted) setState(() => _finished = null);
+      });
     }
-    return false;
-  }
-
-  void _toEnd({bool jump = false}) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_scroll.hasClients) return;
-      final end = _scroll.position.maxScrollExtent;
-      if (jump || MediaQuery.disableAnimationsOf(context)) {
-        _scroll.jumpTo(end);
-      } else {
-        _scroll.animateTo(end, duration: const Duration(milliseconds: 280), curve: Curves.easeOutCubic);
-      }
-    });
+    setState(() {});
   }
 
   void _send([String? text]) {
@@ -151,21 +148,31 @@ class _TalkPageState extends State<TalkPage> {
     final t = (text ?? _input.text).trim();
     if (c == null || t.isEmpty || c.phase == TalkPhase.replying || c.live != null) return;
     _input.clear();
-    _follow = true;
     c.send(t);
-    _toEnd();
+    _sent = c.talk.lines.lastWhere((l) => l.who == Who.you, orElse: () => c.talk.lines.last);
+    // Down to the newest at once: one frame, not a scroll animated while the
+    // AI starts reading.
+    if (_scroll.hasClients && _scroll.offset > 0) _scroll.jumpTo(0);
+  }
+
+  void _toLatest() {
+    if (!_scroll.hasClients) return;
+    if (MediaQuery.disableAnimationsOf(context) || _scroll.offset > 2400) {
+      _scroll.jumpTo(0);
+    } else {
+      _scroll.animateTo(0, duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic);
+    }
   }
 
   @override
   void dispose() {
-    _following?.cancel();
+    _settle?.cancel();
     _c?.removeListener(_changed);
-    _c?.written.removeListener(_words);
     _c?.dispose();
     _scroll.dispose();
-    _sky.dispose();
     _input.dispose();
     _focus.dispose();
+    _atEnd.dispose();
     super.dispose();
   }
 
@@ -181,82 +188,75 @@ class _TalkPageState extends State<TalkPage> {
   @override
   Widget build(BuildContext context) {
     final c = _c;
-    final busy = c != null && (c.phase == TalkPhase.replying || c.phase == TalkPhase.waking || c.live != null);
     final lines = c?.talk.lines ?? const <TalkLine>[];
-    final list = lines.isEmpty || c == null
-        ? null
-        : NotificationListener<ScrollNotification>(
-            key: _list,
-            onNotification: _scrolled,
-            child: ListView.builder(
-              controller: _scroll,
-              padding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
-              itemCount: lines.length,
-              itemBuilder: (context, i) =>
-                  _Line(key: ObjectKey(lines[i]), line: lines[i], before: i > 0 ? lines[i - 1] : null, written: identical(lines[i], c.live) ? c.written : null),
-            ),
-          );
+    final replying = c != null && (c.phase == TalkPhase.replying || c.live != null);
+    final aboutId = c?.about?.id ?? c?.talk.about;
+    final about = aboutId == null ? null : DiaryScope.read(context).entry(aboutId);
     return Scaffold(
       backgroundColor: Tone.page,
       resizeToAvoidBottomInset: true,
-      body: _Busy(
-        busy: busy,
-        child: Stack(
+      body: SafeArea(
+        child: Column(
           children: [
-            // Held still while the AI loads or writes: on this phone it shares
-            // the GPU with the screen, so the page draws as little as it can.
-            Positioned.fill(
-              child: Sky(controller: _sky, density: .8, brightness: .9, hold: busy),
-            ),
-            // The light the ember throws on the sky: brighter while it talks.
-            Positioned(
-              top: -120,
-              left: -80,
-              right: -80,
-              height: 460,
-              child: IgnorePointer(
-                child: AnimatedOpacity(
-                  duration: const Duration(milliseconds: 900),
-                  curve: Curves.easeInOut,
-                  opacity: c?.phase == TalkPhase.replying ? 1 : .45,
-                  child: const DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: RadialGradient(colors: [Color(0x26F0B46A), Color(0x14E88A9A), Color(0x0A9D8DF1), Color(0x00121319)], stops: [0, .35, .6, 1]),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            SafeArea(
-              child: Column(
-                children: [
-                  _Header(onBack: () => Navigator.maybePop(context), onTalks: _showTalks, onNew: lines.isEmpty ? null : () => _begin(fresh: true), busy: busy),
-                  Expanded(
-                    child: c == null
-                        ? const SizedBox()
-                        : list == null
-                        ? _Empty(c: c, onSay: _send)
-                        // While it's busy the lines are simply cut at the top: the
-                        // fade is a mask over the whole list, drawn again every frame.
-                        : busy
-                        ? list
-                        : ShaderMask(
-                            // Lines fade as they go under the header.
-                            shaderCallback: (r) => const LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [Color(0x00000000), Color(0xFF000000)],
-                              stops: [0, .06],
-                            ).createShader(r),
-                            blendMode: BlendMode.dstIn,
-                            child: list,
+            _Header(onBack: () => Navigator.maybePop(context), onTalks: _showTalks, onNew: lines.isEmpty ? null : () => _begin(fresh: true)),
+            if (about != null && lines.isNotEmpty) _AboutChip(about),
+            Expanded(
+              child: c == null
+                  ? const SizedBox()
+                  : lines.isEmpty
+                  ? _Empty(c: c, onSay: _send)
+                  : Stack(
+                      children: [
+                        // Newest at the bottom, by where you write: a reply grows
+                        // upward in place, and nothing has to scroll after it.
+                        ListView.builder(
+                          controller: _scroll,
+                          reverse: true,
+                          padding: const EdgeInsets.fromLTRB(20, 28, 20, 18),
+                          itemCount: lines.length + 1,
+                          itemBuilder: (context, i) {
+                            if (i == lines.length) return _Dateline(c.talk.started);
+                            final at = lines.length - 1 - i;
+                            final line = lines[at];
+                            return _Line(
+                              key: ObjectKey(line),
+                              line: line,
+                              before: at > 0 ? lines[at - 1] : null,
+                              written: identical(line, c.live) ? c.written : null,
+                              following: _atEnd,
+                              arrive: identical(line, _sent),
+                              finished: identical(line, _finished),
+                            );
+                          },
+                        ),
+                        // Lines fade into the page at the top: a strip of the page's
+                        // own colour over them, not a mask redrawn every frame.
+                        const Positioned(
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          height: 36,
+                          child: IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Tone.page, Color(0x00121319)]),
+                              ),
+                            ),
                           ),
-                  ),
-                  if (c != null && c.phase != TalkPhase.noModel)
-                    _Composer(controller: _input, focus: _focus, replying: c.phase == TalkPhase.replying || c.live != null, onSend: _send, onStop: c.stop),
-                ],
-              ),
+                        ),
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 10,
+                          child: Center(
+                            child: _LatestPill(atEnd: _atEnd, live: c.live != null, onTap: _toLatest),
+                          ),
+                        ),
+                      ],
+                    ),
             ),
+            if (c != null && c.phase != TalkPhase.noModel)
+              _Composer(controller: _input, focus: _focus, waking: c.phase == TalkPhase.waking, replying: replying, onSend: _send, onStop: c.stop),
           ],
         ),
       ),
@@ -264,31 +264,16 @@ class _TalkPageState extends State<TalkPage> {
   }
 }
 
-/// The AI is loading or writing. On the phone it shares the GPU with the
-/// screen, so until it's done the page drops what costs that most: blurred
-/// glows, a turning ember, a moving sky. Everything comes back after.
-class _Busy extends InheritedWidget {
-  const _Busy({required this.busy, required super.child});
-
-  final bool busy;
-
-  static bool of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_Busy>()?.busy ?? false;
-
-  @override
-  bool updateShouldNotify(_Busy old) => old.busy != busy;
-}
-
 class _Header extends StatelessWidget {
-  const _Header({required this.onBack, required this.onTalks, required this.onNew, required this.busy});
+  const _Header({required this.onBack, required this.onTalks, required this.onNew});
 
   final VoidCallback onBack;
   final VoidCallback onTalks;
   final VoidCallback? onNew;
-  final bool busy;
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+    padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
     child: Row(
       children: [
         RoundButton(icon: FluentIcons.arrow_left_24_regular, label: 'Back', onTap: onBack),
@@ -298,14 +283,8 @@ class _Header extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  SizedBox(
-                    width: 18,
-                    height: 18,
-                    // Always still: it's always in view, and while it's working it
-                    // only brightens (turning then costs the AI's GPU time).
-                    child: Center(child: Ember(size: 18, energy: busy ? 1 : 0, animate: false)),
-                  ),
-                  const SizedBox(width: 6),
+                  const EmberDot(size: 9, glow: false),
+                  const SizedBox(width: 8),
                   Text('Talk it through', style: Txt.sans(15, weight: FontWeight.w600)),
                 ],
               ),
@@ -318,6 +297,63 @@ class _Header extends StatelessWidget {
         RoundButton(icon: FluentIcons.history_24_regular, label: 'Your talks', color: Tone.soft, onTap: onTalks),
         RoundButton(icon: FluentIcons.compose_24_regular, label: 'New talk', color: onNew == null ? Tone.dim : Tone.soft, onTap: onNew),
       ],
+    ),
+  );
+}
+
+/// The entry this talk is about, kept small under the header. Tap for more.
+class _AboutChip extends StatefulWidget {
+  const _AboutChip(this.e);
+
+  final Entry e;
+
+  @override
+  State<_AboutChip> createState() => _AboutChipState();
+}
+
+class _AboutChipState extends State<_AboutChip> {
+  var _open = false;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+    child: Semantics(
+      button: true,
+      expanded: _open,
+      child: Material(
+        color: Tone.card,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => setState(() => _open = !_open),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(14, 9, 10, 10),
+            decoration: const BoxDecoration(
+              border: Border(left: BorderSide(color: Tone.amber, width: 2)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text('ABOUT · ${widget.e.date.label.toUpperCase()}', style: Txt.caps(color: Tone.amber, size: 10)),
+                    ),
+                    Icon(_open ? FluentIcons.chevron_up_20_regular : FluentIcons.chevron_down_20_regular, size: 16, color: Tone.faint),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  widget.e.text.trim(),
+                  maxLines: _open ? 8 : 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Txt.serif(14.5, height: 1.5, color: Tone.soft),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     ),
   );
 }
@@ -356,8 +392,8 @@ class _Empty extends StatelessWidget {
                 size: 120,
                 energy: phase == TalkPhase.waking ? .6 : 0,
                 dim: phase == TalkPhase.noModel || phase == TalkPhase.failed,
-                // Still while the model loads: it needs the GPU.
-                animate: !_Busy.of(context),
+                // Lit but still while the model loads: that needs the GPU.
+                animate: phase != TalkPhase.waking,
               ),
               const SizedBox(height: 28),
               Text(
@@ -370,19 +406,15 @@ class _Empty extends StatelessWidget {
                 style: Txt.serif(30, height: 1.2),
               ),
               const SizedBox(height: 10),
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 400),
-                child: Text(
-                  switch (phase) {
-                    TalkPhase.waking => 'Waking up…',
-                    TalkPhase.noModel => 'It runs on your phone, so it needs a download.',
-                    TalkPhase.failed => 'This phone may not have enough free memory. Close a few apps and try again.',
-                    _ => 'I’m an AI, here only on your phone.',
-                  },
-                  key: ValueKey(phase),
-                  textAlign: TextAlign.center,
-                  style: Txt.sans(14, color: Tone.sub, height: 1.5),
-                ),
+              Text(
+                switch (phase) {
+                  TalkPhase.waking => 'Waking up…',
+                  TalkPhase.noModel => 'It runs on your phone, so it needs a download.',
+                  TalkPhase.failed => 'This phone may not have enough free memory. Close a few apps and try again.',
+                  _ => 'I’m an AI, here only on your phone.',
+                },
+                textAlign: TextAlign.center,
+                style: Txt.sans(14, color: Tone.sub, height: 1.5),
               ),
               if (c.loaded case final l? when phase == TalkPhase.ready || phase == TalkPhase.replying)
                 ListenableBuilder(
@@ -434,7 +466,7 @@ class _Starter extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
     button: true,
     child: Material(
-      color: Tone.card.withValues(alpha: .7),
+      color: Tone.card,
       shape: const StadiumBorder(side: BorderSide(color: Tone.edge)),
       child: InkWell(
         customBorder: const StadiumBorder(),
@@ -479,33 +511,73 @@ class _EntryQuote extends StatelessWidget {
   );
 }
 
+/// Where the talk begins, like the date at the top of a letter.
+class _Dateline extends StatelessWidget {
+  const _Dateline(this.started);
+
+  final DateTime started;
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final days = DateTime(now.year, now.month, now.day).difference(DateTime(started.year, started.month, started.day)).inDays;
+    final day = days == 0
+        ? 'Today'
+        : days == 1
+        ? 'Yesterday'
+        : '${started.day} ${monthName(started.month)}${started.year == now.year ? '' : ' ${started.year}'}';
+    final rule = Expanded(child: Container(height: 1, color: Tone.rule));
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 28),
+      child: Row(
+        children: [
+          rule,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Text('${day.toUpperCase()} · ${clock(context, started.hour * 60 + started.minute)}', style: Txt.caps(color: Tone.faint, size: 10)),
+          ),
+          rule,
+        ],
+      ),
+    );
+  }
+}
+
 /// One line of the talk: yours, its reply, or one of the app's cards.
 class _Line extends StatelessWidget {
-  const _Line({super.key, required this.line, required this.before, this.written});
+  const _Line({super.key, required this.line, required this.before, required this.following, this.written, this.arrive = false, this.finished = false});
 
   final TalkLine line;
   final TalkLine? before;
 
   /// The words so far, while this is the reply being written.
   final ValueListenable<String>? written;
+  final ValueListenable<bool> following;
+
+  /// Just sent: slides up into place.
+  final bool arrive;
+
+  /// Just written to the end: its mark ripples.
+  final bool finished;
 
   @override
   Widget build(BuildContext context) {
-    final gap = before == null ? 0.0 : (before!.who == line.who ? 10.0 : 22.0);
+    final gap = before == null ? 0.0 : (before!.who == line.who ? 10.0 : 24.0);
     final child = switch (line.who) {
       Who.you => _Yours(line),
-      Who.ai => _Reply(line, written: written, after: before),
+      Who.ai => _Reply(line, written: written, following: following, after: before, finished: finished),
       Who.crisis => _CrisisCard(line),
       Who.nudge => _NudgeCard(line),
     };
     return Padding(
       padding: EdgeInsets.only(top: gap),
-      child: _Arrive(child: child),
+      child: arrive ? _Arrive(child: child) : child,
     );
   }
 }
 
-/// Lines float up into place as they arrive.
+/// Your message rises into place. Moved, never faded: a fade would draw it
+/// into a layer of its own for every frame of it.
 class _Arrive extends StatelessWidget {
   const _Arrive({required this.child});
 
@@ -516,15 +588,22 @@ class _Arrive extends StatelessWidget {
     if (MediaQuery.disableAnimationsOf(context)) return child;
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
-      duration: const Duration(milliseconds: 420),
+      duration: const Duration(milliseconds: 260),
       curve: Curves.easeOutCubic,
-      builder: (context, t, child) => Opacity(
-        opacity: t,
-        child: Transform.translate(offset: Offset(0, 14 * (1 - t)), child: child),
-      ),
+      builder: (context, t, child) => Transform.translate(offset: Offset(0, 16 * (1 - t)), child: child),
       child: child,
     );
   }
+}
+
+/// Long press: the words to the clipboard.
+Future<void> _copy(BuildContext context, String text) async {
+  await Clipboard.setData(ClipboardData(text: text));
+  HapticFeedback.selectionClick();
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(const SnackBar(content: Text('Copied'), duration: Duration(seconds: 2)));
 }
 
 class _Yours extends StatelessWidget {
@@ -536,42 +615,41 @@ class _Yours extends StatelessWidget {
   Widget build(BuildContext context) => Align(
     alignment: Alignment.centerRight,
     child: ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .78),
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(16, 11, 16, 12),
-        decoration: BoxDecoration(
-          color: Tone.raised.withValues(alpha: .92),
-          borderRadius: const BorderRadius.only(
-            topLeft: Radius.circular(20),
-            topRight: Radius.circular(20),
-            bottomLeft: Radius.circular(20),
-            bottomRight: Radius.circular(6),
+      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .8),
+      child: Semantics(
+        onLongPressHint: 'Copy',
+        child: GestureDetector(
+          onLongPress: () => _copy(context, line.text),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(16, 11, 16, 12),
+            decoration: const BoxDecoration(
+              color: Tone.raised,
+              borderRadius: BorderRadius.only(
+                topLeft: Radius.circular(20),
+                topRight: Radius.circular(20),
+                bottomLeft: Radius.circular(20),
+                bottomRight: Radius.circular(6),
+              ),
+            ),
+            child: Text(line.text, style: Txt.sans(15.5, height: 1.45)),
           ),
-          border: Border.all(color: Tone.edge.withValues(alpha: .7)),
         ),
-        child: SelectableText(line.text, style: Txt.sans(15.5, height: 1.45)),
       ),
     ),
   );
 }
 
-/// Its reply: no bubble, just words on the sky, inking in as they come.
+final _replyStyle = Txt.serif(17.5, height: 1.62);
+
+/// Its reply: no bubble, just words on the page, beside the ember's mark.
 class _Reply extends StatelessWidget {
-  const _Reply(this.line, {required this.written, required this.after});
+  const _Reply(this.line, {required this.written, required this.following, required this.after, required this.finished});
 
   final TalkLine line;
   final ValueListenable<String>? written;
+  final ValueListenable<bool> following;
   final TalkLine? after;
-
-  Widget _words(String text, {required bool live}) => live && text.isEmpty
-      ? Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Text('Thinking', style: Txt.sans(13, color: Tone.faint)),
-        )
-      : Semantics(
-          liveRegion: live,
-          child: InkText(text, live: live, style: Txt.serif(17.5, height: 1.6)),
-        );
+  final bool finished;
 
   @override
   Widget build(BuildContext context) {
@@ -585,15 +663,22 @@ class _Reply extends StatelessWidget {
           children: [
             SizedBox(
               width: 22,
-              height: 27,
-              // Lit but still while it writes: the words are what move.
-              child: Center(child: live ? const Ember(size: 22, energy: 1, animate: false) : EmberDot(size: 8, glow: !_Busy.of(context))),
+              height: 28,
+              child: Center(
+                child: _Mark(live: live, ripple: finished),
+              ),
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: w == null
-                  ? _words(line.text, live: false)
-                  : ValueListenableBuilder<String>(valueListenable: w, builder: (context, text, _) => _words(text, live: true)),
+              child: w != null
+                  ? _LiveWords(written: w, following: following)
+                  : Semantics(
+                      onLongPressHint: 'Copy',
+                      child: GestureDetector(
+                        onLongPress: () => _copy(context, line.text),
+                        child: Text(line.text, style: _replyStyle),
+                      ),
+                    ),
             ),
           ],
         ),
@@ -612,6 +697,275 @@ class _Reply extends StatelessWidget {
       ],
     );
   }
+}
+
+/// The ember's mark beside each reply: a still dot (lit with a ring while
+/// it writes), and one soft ripple of its light when a reply is done.
+class _Mark extends StatefulWidget {
+  const _Mark({required this.live, required this.ripple});
+
+  final bool live;
+  final bool ripple;
+
+  @override
+  State<_Mark> createState() => _MarkState();
+}
+
+class _MarkState extends State<_Mark> with SingleTickerProviderStateMixin {
+  late final _ring = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100));
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.ripple) WidgetsBinding.instance.addPostFrameCallback((_) => _play());
+  }
+
+  @override
+  void didUpdateWidget(_Mark old) {
+    super.didUpdateWidget(old);
+    if (widget.ripple && !old.ripple) _play();
+  }
+
+  void _play() {
+    if (!mounted || MediaQuery.disableAnimationsOf(context)) return;
+    _ring.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _ring.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: RepaintBoundary(
+      child: CustomPaint(
+        painter: _RipplePainter(_ring),
+        child: widget.live
+            ? Container(
+                width: 14,
+                height: 14,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Tone.amber.withValues(alpha: .55), width: 1.2),
+                ),
+                child: const EmberDot(size: 8, glow: false),
+              )
+            : const EmberDot(size: 8, glow: false),
+      ),
+    ),
+  );
+}
+
+/// A wash of the ember's light and a thin ring, going out and fading.
+class _RipplePainter extends CustomPainter {
+  _RipplePainter(this.t) : super(repaint: t);
+
+  final Animation<double> t;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final v = t.value;
+    if (v <= 0 || v >= 1) return;
+    final c = size.center(Offset.zero);
+    final e = Curves.easeOutCubic.transform(v);
+    final fade = 1 - Curves.easeIn.transform(v);
+    final wash = 6 + 20 * e;
+    canvas.drawCircle(
+      c,
+      wash,
+      Paint()
+        ..shader = ui.Gradient.radial(
+          c,
+          wash,
+          [Tone.amber.withValues(alpha: .26 * fade), emberRose.withValues(alpha: .12 * fade), emberViolet.withValues(alpha: 0)],
+          const [0, .5, 1],
+        ),
+    );
+    canvas.drawCircle(
+      c,
+      5 + 24 * e,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = Tone.amber.withValues(alpha: .5 * fade),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_RipplePainter old) => old.t != t;
+}
+
+/// The reply as it's written, landing in small batches about ten times a
+/// second: one frame for each, none in between. The newest batch is warm,
+/// the one before it half cooled, the rest the page's cream: ink drying,
+/// without a frame spent on the drying.
+class _LiveWords extends StatefulWidget {
+  const _LiveWords({required this.written, required this.following});
+
+  final ValueListenable<String> written;
+
+  /// False while you've scrolled up to read: the words wait till you're back.
+  final ValueListenable<bool> following;
+
+  @override
+  State<_LiveWords> createState() => _LiveWordsState();
+}
+
+class _LiveWordsState extends State<_LiveWords> {
+  static const _beat = Duration(milliseconds: 100);
+  static final _fresh = Color.lerp(Tone.amber, Tone.text, .2)!;
+  static final _cooling = Color.lerp(Tone.amber, Tone.text, .6)!;
+
+  var _shown = '';
+
+  /// Where the batch before the newest starts, and where the newest starts.
+  var _older = 0;
+  var _newest = 0;
+  Timer? _next;
+
+  @override
+  void initState() {
+    super.initState();
+    // Built again (scrolled back into view): what's there is simply there.
+    _shown = widget.written.value;
+    _older = _newest = _shown.length;
+    widget.written.addListener(_arrived);
+    widget.following.addListener(_arrived);
+  }
+
+  @override
+  void didUpdateWidget(_LiveWords old) {
+    super.didUpdateWidget(old);
+    if (old.written != widget.written) {
+      old.written.removeListener(_arrived);
+      widget.written.addListener(_arrived);
+    }
+    if (old.following != widget.following) {
+      old.following.removeListener(_arrived);
+      widget.following.addListener(_arrived);
+    }
+  }
+
+  @override
+  void dispose() {
+    _next?.cancel();
+    widget.written.removeListener(_arrived);
+    widget.following.removeListener(_arrived);
+    super.dispose();
+  }
+
+  void _arrived() {
+    if (_next != null) return;
+    // The first words at once: how soon it answers is what you feel most.
+    if (_shown.isEmpty) return _land();
+    _next = Timer(_beat, () {
+      _next = null;
+      _land();
+    });
+  }
+
+  void _land() {
+    if (!mounted) return;
+    final text = widget.written.value;
+    if (text == _shown || !widget.following.value) return;
+    setState(() {
+      if (text.startsWith(_shown)) {
+        _older = _newest;
+        _newest = _shown.length;
+      } else {
+        // Tidied as it went: start the colours again.
+        _older = _newest = 0;
+      }
+      _shown = text;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_shown.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 5),
+        child: Text('Thinking…', style: Txt.sans(13.5, color: Tone.faint)),
+      );
+    }
+    final n = _shown.length;
+    final older = math.min(_older, n), newest = math.min(math.max(_newest, older), n);
+    return Semantics(
+      liveRegion: true,
+      child: Text.rich(
+        TextSpan(
+          style: _replyStyle,
+          children: [
+            TextSpan(text: _shown.substring(0, older)),
+            if (newest > older)
+              TextSpan(
+                text: _shown.substring(older, newest),
+                style: TextStyle(color: _cooling),
+              ),
+            if (n > newest)
+              TextSpan(
+                text: _shown.substring(newest),
+                style: TextStyle(color: _fresh),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Scrolled up: the way back to the newest, and a word when there's more.
+class _LatestPill extends StatelessWidget {
+  const _LatestPill({required this.atEnd, required this.live, required this.onTap});
+
+  final ValueListenable<bool> atEnd;
+  final bool live;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: atEnd,
+    builder: (context, at, _) => ExcludeSemantics(
+      excluding: at,
+      child: IgnorePointer(
+        ignoring: at,
+        // Grown and shrunk, not faded: no layer of its own while it moves.
+        child: AnimatedScale(
+          scale: at ? 0 : 1,
+          duration: const Duration(milliseconds: 200),
+          curve: at ? Curves.easeIn : Curves.easeOutBack,
+          child: Semantics(
+            button: true,
+            child: Material(
+              color: live ? Tone.amberWash : Tone.card,
+              shape: StadiumBorder(side: BorderSide(color: live ? Tone.amber.withValues(alpha: .45) : Tone.handle)),
+              child: InkWell(
+                customBorder: const StadiumBorder(),
+                onTap: onTap,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 14, 8),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(FluentIcons.chevron_down_16_regular, size: 16, color: live ? Tone.amber : Tone.soft),
+                      const SizedBox(width: 6),
+                      Text(
+                        live ? 'New words' : 'Latest',
+                        style: Txt.sans(13.5, color: live ? Tone.amber : Tone.soft, weight: FontWeight.w500),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 String? _country(BuildContext context) => TalkAi.instance.device?.country ?? Localizations.maybeLocaleOf(context)?.countryCode;
@@ -666,7 +1020,6 @@ class _CrisisCard extends StatelessWidget {
         color: Tone.warm,
         borderRadius: BorderRadius.circular(24),
         border: Border.all(color: Tone.warmEdge),
-        boxShadow: _Busy.of(context) ? null : [BoxShadow(color: Tone.amber.withValues(alpha: .08), blurRadius: 40)],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -738,7 +1091,6 @@ class _NudgeCardState extends State<_NudgeCard> {
           color: Tone.card.withValues(alpha: .9),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: Tone.edge),
-          boxShadow: _Busy.of(context) ? null : [BoxShadow(color: p.color.withValues(alpha: .10), blurRadius: 30)],
         ),
         child: IntrinsicHeight(
           child: Row(
@@ -818,80 +1170,74 @@ class _NudgeCardState extends State<_NudgeCard> {
   }
 }
 
-/// Where you write: a frosted pill over the sky, lit at the edge while
-/// you type. Send turns into Stop while it replies.
+/// Where you write: a solid pill, its edge lit in the ember's colours while
+/// you type. Send turns into Stop while it replies. It listens to the box
+/// itself, so a key pressed draws only this, not the talk above.
 class _Composer extends StatelessWidget {
-  const _Composer({required this.controller, required this.focus, required this.replying, required this.onSend, required this.onStop});
+  const _Composer({required this.controller, required this.focus, required this.waking, required this.replying, required this.onSend, required this.onStop});
 
   final TextEditingController controller;
   final FocusNode focus;
+  final bool waking;
   final bool replying;
   final VoidCallback onSend;
   final VoidCallback onStop;
 
   @override
-  Widget build(BuildContext context) {
-    final empty = controller.text.trim().isEmpty;
-    final busy = _Busy.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
-      child: ListenableBuilder(
-        listenable: focus,
-        builder: (context, _) => AnimatedContainer(
-          duration: const Duration(milliseconds: 300),
-          padding: const EdgeInsets.all(1.2),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(28),
-            gradient: focus.hasFocus ? const LinearGradient(colors: [Tone.amber, emberRose, emberViolet]) : const LinearGradient(colors: [Tone.edge, Tone.edge]),
-            // The glow waits while the AI is busy; the lit edge stays.
-            boxShadow: focus.hasFocus && !busy ? [BoxShadow(color: emberRose.withValues(alpha: .12), blurRadius: 24)] : null,
-          ),
-          // Over the sky alone (the talk scrolls above it, not under), so a
-          // near-solid fill looks the same as frosted glass, without blurring
-          // the sky again every frame it moves.
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(27),
-            child: ColoredBox(
-              color: Tone.card.withValues(alpha: .94),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 4, 6, 4),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: TextField(
-                          controller: controller,
-                          focusNode: focus,
-                          minLines: 1,
-                          maxLines: 5,
-                          textCapitalization: TextCapitalization.sentences,
-                          style: Txt.sans(16, height: 1.4),
-                          decoration: InputDecoration(
-                            isDense: true,
-                            hintText: 'Say what’s on your mind',
-                            hintStyle: Txt.sans(16, color: Tone.faint),
-                            contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                          ),
-                          onSubmitted: (_) => onSend(),
-                        ),
-                      ),
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+    child: ListenableBuilder(
+      listenable: focus,
+      builder: (context, child) => AnimatedContainer(
+        duration: const Duration(milliseconds: 240),
+        padding: const EdgeInsets.all(1.2),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(28),
+          gradient: focus.hasFocus ? const LinearGradient(colors: [Tone.amber, emberRose, emberViolet]) : const LinearGradient(colors: [Tone.edge, Tone.edge]),
+        ),
+        child: child,
+      ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(color: Tone.card, borderRadius: BorderRadius.circular(27)),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 4, 6, 4),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: TextField(
+                    controller: controller,
+                    focusNode: focus,
+                    minLines: 1,
+                    maxLines: 5,
+                    textCapitalization: TextCapitalization.sentences,
+                    style: Txt.sans(16, height: 1.4),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      hintText: waking ? 'Waking up… you can start typing' : 'Say what’s on your mind',
+                      hintStyle: Txt.sans(16, color: Tone.faint),
+                      contentPadding: const EdgeInsets.symmetric(vertical: 8),
                     ),
-                    const SizedBox(width: 6),
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 2),
-                      child: _SendButton(replying: replying, empty: empty, onSend: onSend, onStop: onStop),
-                    ),
-                  ],
+                    onSubmitted: (_) => onSend(),
+                  ),
                 ),
               ),
-            ),
+              const SizedBox(width: 6),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: ListenableBuilder(
+                  listenable: controller,
+                  builder: (context, _) => _SendButton(replying: replying, empty: controller.text.trim().isEmpty, onSend: onSend, onStop: onStop),
+                ),
+              ),
+            ],
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 class _SendButton extends StatelessWidget {
@@ -904,18 +1250,19 @@ class _SendButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final on = replying || !empty;
+    final on = !replying && !empty;
     return Semantics(
       button: true,
       label: replying ? 'Stop' : 'Send',
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 220),
+        duration: const Duration(milliseconds: 200),
         width: 44,
         height: 44,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           color: on ? Tone.amber : Tone.raised,
-          boxShadow: on && !_Busy.of(context) ? [BoxShadow(color: Tone.amber.withValues(alpha: .35), blurRadius: 16)] : null,
+          // Stop: the same place, ringed in amber.
+          border: Border.all(color: replying ? Tone.amber.withValues(alpha: .7) : Colors.transparent, width: 1.5),
         ),
         child: Material(
           type: MaterialType.transparency,
@@ -923,14 +1270,14 @@ class _SendButton extends StatelessWidget {
           child: InkWell(
             customBorder: const CircleBorder(),
             onTap: replying ? onStop : (empty ? null : onSend),
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 200),
-              child: Icon(
-                replying ? FluentIcons.stop_16_filled : FluentIcons.arrow_up_20_filled,
-                key: ValueKey(replying),
-                size: replying ? 16 : 20,
-                color: on ? Tone.onAmber : Tone.faint,
-              ),
+            child: Icon(
+              replying ? FluentIcons.stop_16_filled : FluentIcons.arrow_up_20_filled,
+              size: replying ? 16 : 20,
+              color: replying
+                  ? Tone.amber
+                  : on
+                  ? Tone.onAmber
+                  : Tone.faint,
             ),
           ),
         ),
@@ -939,7 +1286,8 @@ class _SendButton extends StatelessWidget {
   }
 }
 
-/// Your earlier talks, newest first.
+/// Your earlier talks, newest first, by when: the same quiet page as the
+/// talk itself.
 class _TalksSheet extends StatefulWidget {
   const _TalksSheet({required this.current});
 
@@ -970,18 +1318,43 @@ class _TalksSheetState extends State<_TalksSheet> {
     }
   }
 
-  String _when(DateTime t) {
+  int _daysAgo(DateTime t) {
     final now = DateTime.now();
-    final days = DateTime(now.year, now.month, now.day).difference(DateTime(t.year, t.month, t.day)).inDays;
+    return DateTime(now.year, now.month, now.day).difference(DateTime(t.year, t.month, t.day)).inDays;
+  }
+
+  String _when(DateTime t) {
+    final days = _daysAgo(t);
     final at = clock(context, t.hour * 60 + t.minute);
-    if (days == 0) return 'Today, $at';
+    if (days == 0) return at;
     if (days == 1) return 'Yesterday, $at';
+    if (days < 7) return '${const ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][t.weekday - 1]}, $at';
+    final now = DateTime.now();
     return '${t.day} ${monthName(t.month).substring(0, 3)}${t.year == now.year ? '' : ' ${t.year}'}';
+  }
+
+  String _group(DateTime t) {
+    final days = _daysAgo(t);
+    return days == 0
+        ? 'TODAY'
+        : days < 7
+        ? 'THIS WEEK'
+        : 'EARLIER';
   }
 
   @override
   Widget build(BuildContext context) {
     final talks = _talks;
+    final rows = <Object>[];
+    if (talks != null) {
+      String? last;
+      for (final t in talks) {
+        final g = _group(t.started);
+        if (g != last) rows.add(g);
+        last = g;
+        rows.add(t);
+      }
+    }
     return SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .75),
@@ -991,10 +1364,12 @@ class _TalksSheetState extends State<_TalksSheet> {
           children: [
             const SheetHandle(),
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 8, 12, 8),
+              padding: const EdgeInsets.fromLTRB(24, 8, 12, 2),
               child: Row(
                 children: [
-                  Expanded(child: Text('Your talks', style: Txt.serif(22))),
+                  const EmberDot(size: 9, glow: false),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text('Your talks', style: Txt.serif(24, height: 1.2))),
                   if (talks != null && talks.isNotEmpty)
                     TextButton(
                       onPressed: _deleteAll,
@@ -1007,7 +1382,7 @@ class _TalksSheetState extends State<_TalksSheet> {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+              padding: const EdgeInsets.fromLTRB(43, 0, 24, 10),
               child: Text('Kept only on this phone. Not in backups.', style: Txt.sans(13, color: Tone.faint)),
             ),
             if (talks == null)
@@ -1017,17 +1392,26 @@ class _TalksSheetState extends State<_TalksSheet> {
               )
             else if (talks.isEmpty)
               Padding(
-                padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
-                child: Text('Nothing yet.', style: Txt.sans(15, color: Tone.sub)),
+                padding: const EdgeInsets.fromLTRB(43, 12, 24, 32),
+                child: Text('Nothing yet. Your talks will be here.', style: Txt.sans(15, color: Tone.sub)),
               )
             else
               Flexible(
                 child: ListView.builder(
                   shrinkWrap: true,
                   padding: const EdgeInsets.only(bottom: 12),
-                  itemCount: talks.length,
+                  itemCount: rows.length,
                   itemBuilder: (context, i) {
-                    final t = talks[i];
+                    final r = rows[i];
+                    if (r is String) {
+                      return Padding(
+                        padding: EdgeInsets.fromLTRB(43, i == 0 ? 6 : 18, 24, 6),
+                        child: Text(r, style: Txt.caps(color: Tone.faint, size: 10)),
+                      );
+                    }
+                    final t = r as SavedTalk;
+                    final current = t.id == widget.current;
+                    final n = t.yourMessages;
                     return Dismissible(
                       key: ValueKey(t.id),
                       direction: DismissDirection.endToStart,
@@ -1039,20 +1423,52 @@ class _TalksSheetState extends State<_TalksSheet> {
                       ),
                       onDismissed: (_) {
                         Talks.instance.delete(t.id);
-                        setState(() => talks.removeAt(i));
+                        setState(() {
+                          talks.remove(t);
+                        });
                       },
-                      child: ListTile(
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-                        leading: t.id == widget.current ? const EmberDot(size: 10) : const SizedBox(width: 10),
-                        minLeadingWidth: 10,
-                        title: Text(
-                          t.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Txt.sans(15, weight: FontWeight.w500),
+                      child: Semantics(
+                        button: true,
+                        selected: current,
+                        child: InkWell(
+                          onTap: () => Navigator.pop(context, t),
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(24, 11, 24, 11),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                SizedBox(
+                                  width: 19,
+                                  height: 22,
+                                  child: Align(alignment: Alignment.centerLeft, child: current ? const EmberDot(size: 8, glow: false) : const Dot(Tone.dim, size: 5)),
+                                ),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        t.title,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: Txt.serif(16, height: 1.4, color: current ? Tone.text : Tone.soft),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        [
+                                          _when(t.started),
+                                          n == 1 ? '1 message' : '$n messages',
+                                          if (t.about != null) 'about an entry',
+                                          if (current) 'open now',
+                                        ].join(' · '),
+                                        style: Txt.sans(12.5, color: current ? Tone.amber : Tone.faint),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
-                        subtitle: Text(_when(t.started), style: Txt.sans(13, color: Tone.sub)),
-                        onTap: () => Navigator.pop(context, t),
                       ),
                     );
                   },

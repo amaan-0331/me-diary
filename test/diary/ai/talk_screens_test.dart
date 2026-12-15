@@ -19,7 +19,6 @@ import 'package:me_diary/diary/ai/talk_page.dart';
 import 'package:me_diary/diary/ai/talks.dart';
 import 'package:me_diary/diary/diary_shell.dart';
 import 'package:me_diary/diary/entry_page.dart';
-import 'package:me_diary/diary/sky/sky.dart';
 import 'package:me_diary/diary/store.dart';
 import 'package:me_diary/diary/theme.dart';
 
@@ -55,15 +54,21 @@ Future<void> _shot(WidgetTester t, String name) async {
   });
 }
 
-/// Writes a word, then waits until let go: to see the page mid-reply.
+/// Replies at once, or, with a [gate], writes a word and waits until let go:
+/// to see the page mid-reply.
 class _Slow extends FakeBackend {
-  final gate = Completer<void>();
+  Completer<void>? gate;
 
   @override
   Stream<String> send(String text, {void Function(ReplyStats stats)? onStats}) async* {
     sent.add(text);
+    final g = gate;
+    if (g == null) {
+      yield 'Mm. That sounds like a lot to carry, and it makes sense it stayed with you. What part of it is still sitting with you now?';
+      return;
+    }
     yield 'Mm, ';
-    await gate.future;
+    await g.future;
     yield 'tell me more.';
   }
 }
@@ -174,34 +179,96 @@ void main() {
     await _shot(t, 'talk-3-replies');
   });
 
-  testWidgets('while it writes, the page holds still and drops its glows; after, all comes back', (t) async {
+  testWidgets('while it writes: nothing drawn over the words, nothing turning; done: a ripple and a tap', (t) async {
     await app(t);
-    final model = _Slow();
+    final taps = <String>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'HapticFeedback.vibrate') taps.add(call.arguments as String);
+      return null;
+    });
+    addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    final model = _Slow()..gate = Completer();
     await open(t, TalkPage(fresh: true, backend: model));
-    expect(t.widget<Sky>(find.byType(Sky)).hold, isFalse);
-    List<BoxShadow> glows() => [
-      for (final c in t.widgetList<AnimatedContainer>(find.byType(AnimatedContainer))) ...?(c.decoration as BoxDecoration?)?.boxShadow,
-      for (final d in t.widgetList<EmberDot>(find.byType(EmberDot)))
-        if (d.glow) const BoxShadow(),
-    ];
+
+    // No layers or blurs drawn again with every frame: masks, filters,
+    // fades, shadows.
+    void plain() {
+      expect(find.byType(ShaderMask), findsNothing);
+      expect(find.byType(BackdropFilter), findsNothing);
+      expect(find.byType(Opacity), findsNothing);
+      final shadows = [
+        for (final d in t.widgetList<DecoratedBox>(find.byType(DecoratedBox)))
+          if (d.decoration case BoxDecoration(:final boxShadow?) when boxShadow.isNotEmpty) d,
+      ];
+      expect(shadows, isEmpty);
+    }
 
     await say(t, 'hi');
     expect(find.textContaining('Mm,', findRichText: true), findsOneWidget);
-    expect(t.widget<Sky>(find.byType(Sky)).hold, isTrue);
     expect(t.widgetList<Ember>(find.byType(Ember)).where((e) => e.animate), isEmpty);
-    expect(find.byType(ShaderMask), findsNothing);
-    expect(glows(), isEmpty);
+    plain();
+    expect(taps, isEmpty);
+    await _shot(t, 'talk-2b-writing');
 
-    model.gate.complete();
-    for (var i = 0; i < 30; i++) {
+    model.gate!.complete();
+    for (var i = 0; i < 4; i++) {
       await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
       await t.pump(const Duration(milliseconds: 60));
     }
-    await t.pump(const Duration(seconds: 1));
     expect(find.textContaining('tell me more', findRichText: true), findsOneWidget);
-    expect(t.widget<Sky>(find.byType(Sky)).hold, isFalse);
-    expect(find.byType(ShaderMask), findsOneWidget);
-    expect(glows(), isNotEmpty);
+    expect(taps, ['HapticFeedbackType.lightImpact']);
+    await t.pump(const Duration(milliseconds: 300));
+    await _shot(t, 'talk-2c-ripple');
+    await t.pump(const Duration(seconds: 2));
+    plain();
+  });
+
+  testWidgets('scrolled up while it writes: the words wait, and a pill brings you back', (t) async {
+    await app(t);
+    final model = _Slow();
+    await open(t, TalkPage(fresh: true, backend: model));
+    // The pill showing, if it is: always there, grown or shrunk away.
+    String? pill() {
+      for (final label in ['Latest', 'New words']) {
+        final f = find.ancestor(of: find.text(label), matching: find.byType(AnimatedScale));
+        if (f.evaluate().isNotEmpty && t.widget<AnimatedScale>(f).scale == 1) return label;
+      }
+      return null;
+    }
+
+    for (var i = 0; i < 5; i++) {
+      await say(t, 'Something happened today at work and I keep going over it, message $i');
+    }
+    expect(pill(), isNull);
+    model.gate = Completer();
+    await say(t, 'and another thing');
+    await t.drag(find.byType(ListView), const Offset(0, 500));
+    await t.pumpAndSettle();
+    expect(pill(), 'New words');
+    await _shot(t, 'talk-3b-new-words');
+    await t.tap(find.text('New words'));
+    await t.pumpAndSettle();
+    expect(pill(), isNull);
+    model.gate!.complete();
+    for (var i = 0; i < 6; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+      await t.pump(const Duration(milliseconds: 60));
+    }
+  });
+
+  testWidgets('your talks: by when, how long, which is open', (t) async {
+    await app(t);
+    final model = _Slow();
+    await open(t, TalkPage(fresh: true, backend: model));
+    await say(t, 'my sister called and we talked for an hour');
+    await t.tap(find.bySemanticsLabel('Your talks'));
+    for (var i = 0; i < 6; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('TODAY'), findsOneWidget);
+    expect(find.textContaining('1 message · open now'), findsOneWidget);
+    await _shot(t, 'talk-10-talks');
   });
 
   testWidgets('speed details, when turned on: where it ran and how fast, under each reply', (t) async {
