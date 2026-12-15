@@ -341,6 +341,22 @@ class _Empty extends StatelessWidget {
                   style: Txt.sans(14, color: Tone.sub, height: 1.5),
                 ),
               ),
+              if (c.loaded case final l? when phase == TalkPhase.ready || phase == TalkPhase.replying)
+                ListenableBuilder(
+                  listenable: TalkAi.instance,
+                  builder: (context, _) {
+                    final ai = TalkAi.instance;
+                    if (!ai.details) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 14),
+                      child: Text(
+                        [ai.usable?.name, whereLabel(l.mode, l.threads), if (l.ms > 0) 'loaded in ${seconds(l.ms)}'].nonNulls.join(' · '),
+                        textAlign: TextAlign.center,
+                        style: _figures(Txt.sans(12, color: Tone.faint)),
+                      ),
+                    );
+                  },
+                ),
               if (about != null) ...[const SizedBox(height: 24), _EntryQuote(about)],
               const SizedBox(height: 28),
               if (phase == TalkPhase.noModel)
@@ -537,6 +553,12 @@ class _Reply extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(left: 32, top: 4),
             child: Text('Stopped', style: Txt.sans(12, color: Tone.dim)),
+          ),
+        if (!live && line.stats != null)
+          ListenableBuilder(
+            listenable: TalkAi.instance,
+            builder: (context, _) =>
+                TalkAi.instance.details ? Padding(padding: const EdgeInsets.only(left: 32, top: 8), child: SpeedLine(line.stats!)) : const SizedBox.shrink(),
           ),
         if (after?.concern == true && !live) const Padding(padding: EdgeInsets.only(left: 32, top: 12), child: _HelpStrip()),
       ],
@@ -1059,4 +1081,64 @@ class TalkAboutButton extends StatelessWidget {
       );
     },
   );
+}
+
+/// "GPU + drafter", "GPU", "CPU · 4 threads".
+String whereLabel(String mode, int threads) => switch (mode) {
+  'gpu+mtp' => 'GPU + drafter',
+  'gpu' => 'GPU',
+  _ => threads > 0 ? 'CPU · $threads threads' : 'CPU',
+};
+
+/// "0.42 s", "1.8 s", "12 s".
+String seconds(int ms) => ms < 1000
+    ? '${(ms / 1000).toStringAsFixed(2)} s'
+    : ms < 10000
+    ? '${(ms / 1000).toStringAsFixed(1)} s'
+    : '${(ms / 1000).round()} s';
+
+String _thousands(int n) => n.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+$)'), (_) => ',');
+
+TextStyle _figures(TextStyle s) => s.copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
+
+/// Under a reply, with speed details on: where it ran, how soon it began,
+/// how fast it wrote and read, and how full the talk's window is.
+class SpeedLine extends StatelessWidget {
+  const SpeedLine(this.s, {super.key});
+
+  final ReplyStats s;
+
+  @override
+  Widget build(BuildContext context) {
+    final rate = s.rate;
+    final parts = [
+      if (s.firstMs != null) '${seconds(s.firstMs!)} to first word',
+      if (rate != null) '${rate.toStringAsFixed(rate < 10 ? 1 : 0)} tok/s',
+      if (s.read != null && s.readRate != null) 'read ${s.read} at ${s.readRate!.round()}/s',
+      if (s.window != null) '${_thousands(s.window!)} / ${_thousands(s.max)} tokens',
+    ];
+    final where = whereLabel(s.mode, s.threads);
+    return Semantics(
+      label: 'Ran on $where. ${parts.join(', ')}',
+      excludeSemantics: true,
+      child: Text.rich(
+        TextSpan(
+          style: _figures(Txt.sans(11.5, color: Tone.faint, height: 1.7)),
+          children: [
+            WidgetSpan(
+              alignment: PlaceholderAlignment.middle,
+              child: Container(
+                margin: const EdgeInsets.only(right: 8),
+                padding: const EdgeInsets.fromLTRB(7, 2, 7, 3),
+                decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), color: s.gpu ? Tone.amber.withValues(alpha: .14) : Tone.edge.withValues(alpha: .6)),
+                child: Text(where.toUpperCase(), style: Txt.caps(color: s.gpu ? Tone.amber : Tone.sub, size: 9.5)),
+              ),
+            ),
+            // Each figure kept whole: lines break only between them.
+            TextSpan(text: parts.map((p) => p.replaceAll(' ', '\u00A0')).join('  ·  ')),
+          ],
+        ),
+      ),
+    );
+  }
 }

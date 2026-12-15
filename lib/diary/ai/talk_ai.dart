@@ -42,6 +42,16 @@ class TalkAi extends ChangeNotifier {
   double progress = 0;
   Device? device;
 
+  /// Speed details under each reply (where it ran, tokens a second): off
+  /// unless you turn them on, on this phone.
+  bool details = false;
+
+  Future<void> setDetails(bool on) async {
+    details = on;
+    notifyListeners();
+    await _write();
+  }
+
   static Future<void> init({Directory? dir, Device? device}) async {
     final t = instance;
     try {
@@ -102,6 +112,7 @@ class TalkAi extends ChangeNotifier {
       final j = jsonDecode(_stateFile.readAsStringSync()) as Map;
       _chosen = j['chosen'] as String?;
       _previous = j['previous'] as String?;
+      details = j['details'] == true;
     } catch (_) {
       // Never chosen on this phone.
     }
@@ -112,7 +123,7 @@ class TalkAi extends ChangeNotifier {
     if (dir == null) return;
     await dir.create(recursive: true);
     final tmp = File('${_stateFile.path}.tmp');
-    await tmp.writeAsString(jsonEncode({'chosen': ?_chosen, 'previous': ?_previous}));
+    await tmp.writeAsString(jsonEncode({'chosen': ?_chosen, 'previous': ?_previous, if (details) 'details': true}));
     await tmp.rename(_stateFile.path);
   }
 

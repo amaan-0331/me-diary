@@ -402,10 +402,24 @@ class _AiCard extends StatelessWidget {
                       ModelState.failed => '${m.name} · the download stopped',
                       _ => m.name,
                     };
-              return _Setting(
+              final setting = _Setting(
                 title: 'Talk it through',
                 value: value,
                 onTap: talk.possible ? () => Navigator.push(context, TalkModelsPage.route(thenTalk: false)) : null,
+              );
+              if (m == null) return setting;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  setting,
+                  // For the curious: what other on-phone AI apps show.
+                  _Setting(
+                    title: 'Speed details',
+                    value: 'Under each reply: graphics chip or processor, tokens a second',
+                    trailing: Switch(value: talk.details, activeTrackColor: Tone.amber, onChanged: talk.setDetails),
+                    onTap: () => talk.setDetails(!talk.details),
+                  ),
+                ],
               );
             },
           ),

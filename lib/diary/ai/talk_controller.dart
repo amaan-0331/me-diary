@@ -27,11 +27,12 @@ enum TalkPhase {
 /// How a talk reaches the model: the phone's, or a stand-in in tests.
 abstract class TalkBackend {
   /// [mtp]: the model has a drafter, for quicker writing on the graphics chip.
-  Future<void> load(String path, {bool mtp = false});
+  Future<Loaded?> load(String path, {bool mtp = false});
   Future<void> start(String system, List<(String, String)> history);
 
-  /// [onTokens]: how full the talk's window is, once the reply's done.
-  Stream<String> send(String text, {void Function(int tokens)? onTokens});
+  /// [onStats]: how the reply was written and how full the talk's window
+  /// is, once it's done.
+  Stream<String> send(String text, {void Function(ReplyStats stats)? onStats});
   Future<void> stop();
   Future<void> idle();
 }
@@ -40,11 +41,11 @@ class NativeTalkBackend implements TalkBackend {
   const NativeTalkBackend();
 
   @override
-  Future<void> load(String path, {bool mtp = false}) => TalkEngine.load(path, mtp: mtp);
+  Future<Loaded?> load(String path, {bool mtp = false}) => TalkEngine.load(path, mtp: mtp);
   @override
   Future<void> start(String system, List<(String, String)> history) => TalkEngine.start(system, history);
   @override
-  Stream<String> send(String text, {void Function(int tokens)? onTokens}) => TalkEngine.send(text, onTokens: onTokens);
+  Stream<String> send(String text, {void Function(ReplyStats stats)? onStats}) => TalkEngine.send(text, onStats: onStats);
   @override
   Future<void> stop() => TalkEngine.stop();
   @override
@@ -76,6 +77,10 @@ class TalkController extends ChangeNotifier {
 
   /// The words of [live] so far, as they come.
   final written = ValueNotifier<String>('');
+
+  /// Where the model runs and how long it took to load, for the speed
+  /// details.
+  Loaded? loaded;
 
   String _system = '';
   final _shown = <String>{};
@@ -114,7 +119,8 @@ class TalkController extends ChangeNotifier {
       _shown.add(e.id);
     }
     try {
-      await backend.load(path, mtp: TalkAi.instance.usable?.mtp ?? false);
+      final l = await backend.load(path, mtp: TalkAi.instance.usable?.mtp ?? false);
+      if (l != null) loaded = l;
       // The phone reads the prompt here, before you've sent anything.
       await _restart();
       phase = live != null ? TalkPhase.replying : TalkPhase.ready;
@@ -217,7 +223,13 @@ class TalkController extends ChangeNotifier {
     } else {
       asked = true;
       _reply = backend
-          .send(sent, onTokens: (t) => tokens = t)
+          .send(
+            sent,
+            onStats: (s) {
+              reply.stats = s;
+              tokens = s.window;
+            },
+          )
           .listen(
             (piece) {
               raw += piece;
@@ -268,7 +280,7 @@ class TalkController extends ChangeNotifier {
       final path = TalkAi.instance.usablePath;
       _restarting = () async {
         try {
-          if (path != null) await backend.load(path, mtp: TalkAi.instance.usable?.mtp ?? false);
+          if (path != null) loaded = await backend.load(path, mtp: TalkAi.instance.usable?.mtp ?? false) ?? loaded;
           await _restart();
         } catch (e) {
           debugPrint('Talk: $e');

@@ -95,10 +95,15 @@ void main() {
       }
       await TalkAi.init(dir: dir, device: _a55);
     });
-    await t.pumpWidget(RepaintBoundary(
-      key: _key,
-      child: DiaryScope(store: store, child: MaterialApp(navigatorKey: nav, theme: diaryTheme(), debugShowCheckedModeBanner: false, home: const SizedBox())),
-    ));
+    await t.pumpWidget(
+      RepaintBoundary(
+        key: _key,
+        child: DiaryScope(
+          store: store,
+          child: MaterialApp(navigatorKey: nav, theme: diaryTheme(), debugShowCheckedModeBanner: false, home: const SizedBox()),
+        ),
+      ),
+    );
   }
 
   Future<void> open(WidgetTester t, Widget page) async {
@@ -154,6 +159,53 @@ void main() {
     await _shot(t, 'talk-3-replies');
   });
 
+  testWidgets('speed details, when turned on: where it ran and how fast, under each reply', (t) async {
+    await app(t);
+    TalkAi.instance.details = true;
+    addTearDown(() => TalkAi.instance.details = false);
+    final model = FakeBackend(['Long day. What was the hardest part?', 'Ugh, that’s a lot to carry. Did you get any time to yourself?'])
+      ..stats = ReplyStats.fromMap(const {
+        'mode': 'gpu+mtp',
+        'first': 380,
+        'read': 41,
+        'readRate': 512.3,
+        'wrote': 24,
+        'writeRate': 34.6,
+        'pieces': 11,
+        'ms': 700,
+        'tokens': 1186,
+        'max': 4096,
+      });
+    await open(t, TalkPage(fresh: true, backend: model));
+    expect(find.textContaining('loaded in 3.4 s'), findsOneWidget, reason: 'the load line on the empty talk');
+    await _shot(t, 'talk-8-details-empty');
+    await say(t, 'long day at work');
+    model.stats = ReplyStats.fromMap(const {
+      'mode': 'cpu',
+      'threads': 4,
+      'first': 431,
+      'read': 19,
+      'readRate': 61.0,
+      'wrote': 30,
+      'writeRate': 29.4,
+      'pieces': 30,
+      'ms': 1020,
+      'tokens': 1262,
+    });
+    await say(t, 'everything, honestly');
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text('GPU + DRAFTER'), findsOneWidget);
+    expect(find.textContaining('0.38', findRichText: true), findsOneWidget);
+    expect(find.text('CPU · 4 THREADS'), findsOneWidget);
+    expect(find.textContaining('35\u00A0tok/s', findRichText: true), findsOneWidget);
+    await _shot(t, 'talk-9-details');
+
+    TalkAi.instance.details = false;
+    TalkAi.instance.notifyListeners();
+    await t.pump();
+    expect(find.text('CPU · 4 THREADS'), findsNothing);
+  });
+
   testWidgets('crisis words: helplines for this phone’s country, no model', (t) async {
     await app(t);
     final model = FakeBackend();
@@ -180,13 +232,17 @@ void main() {
     final nana = store.people.firstWhere((p) => p.name == 'Nana');
     final light = store.entries.firstWhere((e) => e.text.startsWith('Dinner at Nana'));
     final now = DateTime.now();
-    final talk = SavedTalk(id: 'n', started: now.subtract(const Duration(minutes: 12)), lines: [
-      TalkLine(who: Who.you, text: 'I feel kind of alone lately, even at home'),
-      TalkLine(who: Who.ai, text: 'That sounds lonely, feeling far from people even when they’re close. What’s it been like?'),
-      TalkLine(who: Who.you, text: 'just flat. like nobody really gets it'),
-      TalkLine(who: Who.ai, text: 'Flat is a hard one to explain to anyone. You don’t have to explain it here.'),
-      TalkLine(who: Who.nudge, person: nana.id, entry: light.id),
-    ]);
+    final talk = SavedTalk(
+      id: 'n',
+      started: now.subtract(const Duration(minutes: 12)),
+      lines: [
+        TalkLine(who: Who.you, text: 'I feel kind of alone lately, even at home'),
+        TalkLine(who: Who.ai, text: 'That sounds lonely, feeling far from people even when they’re close. What’s it been like?'),
+        TalkLine(who: Who.you, text: 'just flat. like nobody really gets it'),
+        TalkLine(who: Who.ai, text: 'Flat is a hard one to explain to anyone. You don’t have to explain it here.'),
+        TalkLine(who: Who.nudge, person: nana.id, entry: light.id),
+      ],
+    );
     await t.runAsync(() => Talks.instance.save(talk));
     await open(t, TalkPage(talkId: 'n', backend: FakeBackend()));
     await t.pump(const Duration(seconds: 1));
@@ -239,7 +295,12 @@ void main() {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             spacing: 40,
-            children: [Ember(size: 120, animate: false), Ember(size: 120, energy: 1, animate: false), Ember(size: 22, animate: false), Ember(size: 34, dim: true, animate: false)],
+            children: [
+              Ember(size: 120, animate: false),
+              Ember(size: 120, energy: 1, animate: false),
+              Ember(size: 22, animate: false),
+              Ember(size: 34, dim: true, animate: false),
+            ],
           ),
         ),
       ),

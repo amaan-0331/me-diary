@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 
 import 'talk_models.dart';
+import 'talks.dart';
 
 /// The chat model on this phone (android/.../Talk.kt): load it, start or
 /// carry on a talk, and get a reply word by word.
@@ -31,10 +32,10 @@ abstract final class TalkEngine {
 
   /// Loads the model at [path], if it isn't already: on the phone's graphics
   /// chip where it can, with [mtp] (Gemma's drafter, for quicker writing)
-  /// there. Says where it runs, "gpu" or "cpu".
-  static Future<String?> load(String path, {bool mtp = false}) async {
+  /// there. Says where it runs and how long it took.
+  static Future<Loaded> load(String path, {bool mtp = false}) async {
     final r = await _channel.invokeMapMethod<String, Object?>('load', {'path': path, 'mtp': mtp});
-    return r?['on'] as String?;
+    return Loaded.fromMap(r ?? const {});
   }
 
   /// A file's SHA-256 by the phone itself; null where there's no native
@@ -57,9 +58,9 @@ abstract final class TalkEngine {
   });
 
   /// Sends [text]; the reply comes as it's written, a piece at a time.
-  /// Stopped replies just end. [onTokens] hears how full the talk's window
-  /// is once it's done.
-  static Stream<String> send(String text, {void Function(int tokens)? onTokens}) {
+  /// Stopped replies just end. [onStats] hears how it was written (and how
+  /// full the talk's window is) once it's done.
+  static Stream<String> send(String text, {void Function(ReplyStats stats)? onStats}) {
     final id = ++_next;
     final out = StreamController<String>();
     late final StreamSubscription<Map> sub;
@@ -70,7 +71,7 @@ abstract final class TalkEngine {
         sub.cancel();
         out.close();
       } else if (e['done'] == true) {
-        if (e['tokens'] case final int t when t >= 0) onTokens?.call(t);
+        onStats?.call(ReplyStats.fromMap(e));
         sub.cancel();
         out.close();
       }
@@ -97,6 +98,18 @@ abstract final class TalkEngine {
   static Future<bool> dial(String number) async => await _channel.invokeMethod<bool>('dial', {'number': number.replaceAll(' ', '')}) ?? false;
 
   static Future<bool> web(String url) async => await _channel.invokeMethod<bool>('web', {'url': url}) ?? false;
+}
+
+/// Where the model runs, and how long it took to load (0: it already was).
+class Loaded {
+  const Loaded({this.mode = 'cpu', this.threads = 0, this.ms = 0});
+
+  final String mode;
+  final int threads;
+  final int ms;
+
+  factory Loaded.fromMap(Map m) =>
+      Loaded(mode: m['mode'] as String? ?? m['on'] as String? ?? 'cpu', threads: (m['threads'] as num?)?.toInt() ?? 0, ms: (m['ms'] as num?)?.toInt() ?? 0);
 }
 
 class TalkFailed implements Exception {

@@ -17,8 +17,18 @@ enum Who {
 
 /// One thing said in a talk, or a card the app showed.
 class TalkLine {
-  TalkLine({required this.who, this.text = '', this.sent, DateTime? at, this.person, this.entry, this.stopped = false, this.fixed = false, this.concern = false})
-    : at = at ?? DateTime.now();
+  TalkLine({
+    required this.who,
+    this.text = '',
+    this.sent,
+    DateTime? at,
+    this.person,
+    this.entry,
+    this.stopped = false,
+    this.fixed = false,
+    this.concern = false,
+    this.stats,
+  }) : at = at ?? DateTime.now();
 
   final Who who;
   String text;
@@ -40,6 +50,10 @@ class TalkLine {
   /// A heavy message: helplines are shown beside the reply.
   bool concern;
 
+  /// For a reply: how it was written (timings, never words), for the speed
+  /// details.
+  ReplyStats? stats;
+
   Map<String, Object?> toJson() => {
     'who': who.name,
     if (text.isNotEmpty) 'text': text,
@@ -50,6 +64,7 @@ class TalkLine {
     if (stopped) 'stopped': true,
     if (fixed) 'fixed': true,
     if (concern) 'concern': true,
+    'stats': ?stats?.toJson(),
   };
 
   factory TalkLine.fromJson(Map j) => TalkLine(
@@ -62,7 +77,86 @@ class TalkLine {
     stopped: j['stopped'] == true,
     fixed: j['fixed'] == true,
     concern: j['concern'] == true,
+    stats: j['stats'] is Map ? ReplyStats.fromMap(j['stats'] as Map) : null,
   );
+}
+
+/// How a reply was written, as the phone measured it.
+class ReplyStats {
+  const ReplyStats({
+    this.mode = 'cpu',
+    this.threads = 0,
+    this.firstMs,
+    this.read,
+    this.readRate,
+    this.wrote,
+    this.writeRate,
+    this.pieces = 0,
+    this.ms = 0,
+    this.window,
+    this.max = 4096,
+  });
+
+  /// "gpu+mtp" (the graphics chip with Gemma's drafter), "gpu" or "cpu".
+  final String mode;
+
+  /// On the processor: how many threads.
+  final int threads;
+
+  /// From sending to the first word.
+  final int? firstMs;
+
+  /// Tokens it read (your message, and any diary note) and wrote, and how
+  /// many a second.
+  final int? read, wrote;
+  final double? readRate, writeRate;
+
+  /// Pieces as they reached the app, and how long the writing took: the
+  /// speed when the phone gives no token counts.
+  final int pieces, ms;
+
+  /// How full the talk's window was after it, of [max] tokens.
+  final int? window;
+  final int max;
+
+  bool get gpu => mode.startsWith('gpu');
+  bool get drafter => mode == 'gpu+mtp';
+
+  /// Tokens a second it wrote at.
+  double? get rate => writeRate ?? (ms > 0 && pieces > 1 ? pieces * 1000 / ms : null);
+
+  factory ReplyStats.fromMap(Map m) {
+    int? i(String k) => (m[k] as num?)?.toInt();
+    double? d(String k) => (m[k] as num?)?.toDouble();
+    final window = i('tokens') ?? i('window');
+    return ReplyStats(
+      mode: m['mode'] as String? ?? 'cpu',
+      threads: i('threads') ?? 0,
+      firstMs: i('first'),
+      read: i('read'),
+      readRate: d('readRate'),
+      wrote: i('wrote'),
+      writeRate: d('writeRate'),
+      pieces: i('pieces') ?? 0,
+      ms: i('ms') ?? 0,
+      window: window != null && window >= 0 ? window : null,
+      max: i('max') ?? 4096,
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    'mode': mode,
+    if (threads > 0) 'threads': threads,
+    'first': ?firstMs,
+    'read': ?read,
+    'readRate': ?readRate,
+    'wrote': ?wrote,
+    'writeRate': ?writeRate,
+    'pieces': pieces,
+    'ms': ms,
+    'window': ?window,
+    'max': max,
+  };
 }
 
 /// A talk: what was said, and the entry it started from, if any.

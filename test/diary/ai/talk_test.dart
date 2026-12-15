@@ -11,6 +11,7 @@ import 'package:me_diary/diary/ai/guard.dart';
 import 'package:me_diary/diary/ai/nudge.dart';
 import 'package:me_diary/diary/ai/talk_ai.dart';
 import 'package:me_diary/diary/ai/talk_controller.dart';
+import 'package:me_diary/diary/ai/talk_engine.dart';
 import 'package:me_diary/diary/ai/talk_models.dart';
 import 'package:me_diary/diary/ai/talk_prompt.dart';
 import 'package:me_diary/diary/ai/talks.dart';
@@ -36,10 +37,14 @@ class FakeBackend implements TalkBackend {
   /// What the phone says the window holds after each reply (none: it doesn't).
   int? tokens;
 
+  /// How each reply was written, as the phone would say.
+  ReplyStats? stats;
+
   @override
-  Future<void> load(String path, {bool mtp = false}) async {
+  Future<Loaded?> load(String path, {bool mtp = false}) async {
     loaded++;
     this.mtp = mtp;
+    return Loaded(mode: mtp ? 'gpu+mtp' : 'cpu', threads: mtp ? 0 : 4, ms: 3400);
   }
 
   @override
@@ -50,13 +55,13 @@ class FakeBackend implements TalkBackend {
   }
 
   @override
-  Stream<String> send(String text, {void Function(int tokens)? onTokens}) async* {
+  Stream<String> send(String text, {void Function(ReplyStats stats)? onStats}) async* {
     sent.add(text);
     final reply = replies.isEmpty ? 'Mm, tell me more.' : replies.removeAt(0);
     for (final w in reply.split(' ')) {
       yield '$w ';
     }
-    if (tokens != null) onTokens?.call(tokens!);
+    if (stats != null || tokens != null) onStats?.call(stats ?? ReplyStats(window: tokens));
   }
 
   @override
@@ -71,7 +76,7 @@ class _SlowBackend extends FakeBackend {
   StreamController<String>? reply;
 
   @override
-  Stream<String> send(String text, {void Function(int tokens)? onTokens}) {
+  Stream<String> send(String text, {void Function(ReplyStats stats)? onStats}) {
     sent.add(text);
     return (reply = StreamController<String>()).stream;
   }
@@ -82,9 +87,10 @@ class _WakingBackend extends FakeBackend {
   final loading = Completer<void>();
 
   @override
-  Future<void> load(String path, {bool mtp = false}) async {
-    await super.load(path, mtp: mtp);
+  Future<Loaded?> load(String path, {bool mtp = false}) async {
+    final l = await super.load(path, mtp: mtp);
     await loading.future;
+    return l;
   }
 }
 
@@ -94,13 +100,14 @@ class _FailingBackend extends FakeBackend {
   var failing = true;
 
   @override
-  Future<void> load(String path, {bool mtp = false}) async {
-    await super.load(path, mtp: mtp);
+  Future<Loaded?> load(String path, {bool mtp = false}) async {
+    final l = await super.load(path, mtp: mtp);
     if (loaded > 1) failing = false;
+    return l;
   }
 
   @override
-  Stream<String> send(String text, {void Function(int tokens)? onTokens}) => failing ? Stream.error(Exception('GPU lost')) : super.send(text, onTokens: onTokens);
+  Stream<String> send(String text, {void Function(ReplyStats stats)? onStats}) => failing ? Stream.error(Exception('GPU lost')) : super.send(text, onStats: onStats);
 }
 
 void main() {
@@ -712,6 +719,46 @@ void main() {
       await TalkController(store, backend: model).open();
       expect(model.mtp, isFalse);
       expect(talkModels.where((m) => m.mtp).map((m) => m.id), everyElement(startsWith('gemma')));
+    });
+
+    test('speed details: kept with the reply (timings, never words), and the switch is remembered', () async {
+      final model = FakeBackend(['Hey.'])
+        ..stats = ReplyStats.fromMap(const {
+          'mode': 'gpu+mtp',
+          'first': 420,
+          'read': 94,
+          'readRate': 249.4,
+          'wrote': 28,
+          'writeRate': 31.2,
+          'pieces': 12,
+          'ms': 900,
+          'tokens': 1204,
+          'max': 4096,
+        });
+      final c = TalkController(store, backend: model);
+      await c.open();
+      expect(c.loaded?.ms, 3400);
+      await c.send('hi');
+      final s = c.talk.lines.last.stats!;
+      expect(s.drafter, isTrue);
+      expect(s.rate, 31.2);
+      expect(s.window, 1204);
+      final again = (await Talks.instance.latest())!.lines.last.stats!;
+      expect(again.firstMs, 420);
+      expect(again.toJson().keys, isNot(contains('text')));
+
+      expect(TalkAi.instance.details, isFalse);
+      await TalkAi.instance.setDetails(true);
+      TalkAi.reset();
+      await TalkAi.init(dir: dir, device: const Device(ram: 8000000000, free: 30000000000));
+      expect(TalkAi.instance.details, isTrue);
+    });
+
+    test('without token counts, the speed comes from the pieces', () {
+      final s = ReplyStats.fromMap(const {'mode': 'cpu', 'threads': 4, 'pieces': 30, 'ms': 1000, 'tokens': -1});
+      expect(s.rate, 30);
+      expect(s.window, isNull);
+      expect(s.gpu, isFalse);
     });
 
     test('no model yet: the guardrails still answer', () async {

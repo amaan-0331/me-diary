@@ -51,6 +51,10 @@ class Talk(private val context: Context) {
 
     /** Where the model runs: "gpu" (the graphics chip, quicker) or "cpu". */
     private var on = "cpu"
+
+    /** How: "gpu+mtp" (with Gemma's drafter), "gpu" or "cpu"; and the processor's threads. */
+    private var mode = "cpu"
+    private var threads = 0
     // Lazy: Talk is made with the activity, before it can open anything.
     private val prefs by lazy { context.getSharedPreferences("talk", Context.MODE_PRIVATE) }
     private var conversation: Conversation? = null
@@ -182,7 +186,7 @@ class Talk(private val context: Context) {
     private fun load(path: String, mtp: Boolean): Map<String, Any> {
         val key = "on:$path:${File(path).length()}"
         // Already here, unless it's on the graphics chip and that just failed.
-        if (engine != null && enginePath == path && !(on == "gpu" && prefs.getString(key, null) == "cpu")) return mapOf("ms" to 0, "on" to on)
+        if (engine != null && enginePath == path && !(on == "gpu" && prefs.getString(key, null) == "cpu")) return loaded(0)
         closeAll()
         dropStaleCaches(path)
         val t = SystemClock.elapsedRealtime()
@@ -193,6 +197,7 @@ class Talk(private val context: Context) {
             try {
                 engine = open(path, gpu = true, mtp = tried == "gpu+mtp")
                 on = "gpu"
+                mode = tried
                 prefs.edit().putString(key, tried).commit()
                 gpuKey = key
             } catch (e: UnsatisfiedLinkError) {
@@ -207,13 +212,17 @@ class Talk(private val context: Context) {
         if (engine == null) {
             engine = open(path, gpu = false, mtp = false)
             on = "cpu"
+            mode = "cpu"
             prefs.edit().putInt(TRIES, 0).commit()
         }
         enginePath = path
         val ms = SystemClock.elapsedRealtime() - t
         Log.i(TAG, "loaded on $tried in $ms ms")
-        return mapOf("ms" to ms, "on" to on)
+        return loaded(ms)
     }
+
+    /** For the app's speed details: where the model runs, and how long it took to load. */
+    private fun loaded(ms: Long): Map<String, Any> = mapOf("ms" to ms, "on" to on, "mode" to mode, "threads" to if (on == "cpu") threads else 0)
 
     /** Set while a model on the graphics chip hasn't yet written a reply. */
     private var gpuKey: String? = null
@@ -224,7 +233,7 @@ class Talk(private val context: Context) {
         ExperimentalFlags.enableBenchmark = true
         val config = EngineConfig(
             modelPath = path,
-            backend = if (gpu) Backend.GPU() else Backend.CPU(numOfThreads = fastCores()),
+            backend = if (gpu) Backend.GPU() else Backend.CPU(numOfThreads = fastCores().also { threads = it }),
             maxNumTokens = MAX_TOKENS,
             // LiteRT-LM keeps a prepared copy of the weights here, so the next load is quicker.
             cacheDir = context.cacheDir.path,
@@ -342,19 +351,22 @@ class Talk(private val context: Context) {
             gpuKey = null
             prefs.edit().putInt(TRIES, 0).commit()
         }
-        log(c, t, first, pieces)
         // How full the talk's window is, so the app knows when to start it again.
         val tokens = try {
             c.getTokenCount()
         } catch (_: Throwable) {
             -1
         }
-        emit(mapOf("id" to id, "done" to true, "stopped" to (f != null), "tokens" to tokens))
+        emit(mapOf("id" to id, "done" to true, "stopped" to (f != null), "tokens" to tokens) + stats(c, t, first, pieces))
     }
 
+    /**
+     * Timings only, never words: for the log, and for the speed details the app can show under
+     * a reply (Settings, AI on this phone).
+     */
     @OptIn(ExperimentalApi::class)
-    private fun log(c: Conversation, t: Long, first: Long, pieces: Int) {
-        val ms = SystemClock.elapsedRealtime() - first
+    private fun stats(c: Conversation, t: Long, first: Long, pieces: Int): Map<String, Any> {
+        val ms = if (pieces > 0) SystemClock.elapsedRealtime() - first else 0
         val b = try {
             c.getBenchmarkInfo()
         } catch (_: Throwable) {
@@ -362,9 +374,23 @@ class Talk(private val context: Context) {
         }
         Log.i(
             TAG,
-            "reply on $on: first piece ${first - t} ms, $pieces pieces in $ms ms" +
+            "reply on $mode: first piece ${if (pieces > 0) first - t else -1} ms, $pieces pieces in $ms ms" +
                 (b?.let { " · read ${it.lastPrefillTokenCount} tokens at ${it.lastPrefillTokensPerSecond.toInt()}/s, wrote ${it.lastDecodeTokenCount} at ${it.lastDecodeTokensPerSecond.toInt()}/s" } ?: ""),
         )
+        return buildMap {
+            put("mode", mode)
+            put("threads", if (on == "cpu") threads else 0)
+            put("max", MAX_TOKENS)
+            put("pieces", pieces)
+            put("ms", ms)
+            if (pieces > 0) put("first", first - t)
+            if (b != null) {
+                put("read", b.lastPrefillTokenCount)
+                put("readRate", b.lastPrefillTokensPerSecond)
+                put("wrote", b.lastDecodeTokenCount)
+                put("writeRate", b.lastDecodeTokensPerSecond)
+            }
+        }
     }
 
     private fun sha256(path: String): String {

@@ -76,7 +76,8 @@ How Talk it through stays quick (Talk.kt):
 - Models download over four connections, in 32 MB pieces that resume where each stopped
   (lib/diary/ai/download.dart), and are checked with the phone's own SHA-256.
 - `adb logcat -s 'Talk:*'` shows load times and, for each reply, the prompt and writing speed
-  in tokens a second. Never words.
+  in tokens a second. Never words. The same numbers can show under each reply: Settings → AI on
+  this phone → Speed details (off by default, per phone, kept in `files/ai/talk.json`).
 
 ## Backup
 
