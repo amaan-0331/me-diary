@@ -172,6 +172,7 @@ class TalkController extends ChangeNotifier {
         'phone.memory.free.before': b.phoneFree,
       },
       vitals: a,
+      measure: _loadMeasured,
       summary: '$model on ${mode.toUpperCase()} · loaded in ${l?.ms ?? 0} ms · app memory ${_mb(b.rss)} → ${_mb(a.rss)} · ${_late(f)}',
     );
   }
@@ -202,11 +203,40 @@ class TalkController extends ChangeNotifier {
         'window.full': s?.window == null ? null : s!.window! / s.max * 100,
       },
       vitals: v,
+      measure: _replyMeasured,
       summary: s == null
           ? outcome
           : '${s.mode.toUpperCase()} · first word ${s.firstMs ?? '?'} ms · ${rate?.toStringAsFixed(1) ?? '?'} tok/s · app memory ${_mb(v.rss)} · ${_late(f)}',
     );
   }
+
+  /// The ten numbers kept on each record in Sentry, which drops any past
+  /// about ten: how it went, and how the screen kept up meanwhile. The rest
+  /// still go as `ai.talk.*` metrics.
+  static const _loadMeasured = {
+    'load',
+    'wait',
+    'prefill',
+    'frames',
+    'frames.late',
+    'frames.late_drawing',
+    'frame.worst',
+    'frame.worst_drawing',
+    'app.memory',
+    'app.memory.added',
+  };
+  static const _replyMeasured = {
+    'first_word',
+    'writing',
+    'tokens_per_second',
+    'frames',
+    'frames.late',
+    'frames.late_building',
+    'frames.late_drawing',
+    'frame.worst',
+    'frame.worst_drawing',
+    'app.memory',
+  };
 
   static String _mb(int b) => '${(b / (1 << 20)).round()} MB';
 

@@ -258,6 +258,10 @@ abstract final class Telemetry {
   /// its [ms] and [bytes] and [counts] as measurements (and metrics, to
   /// chart by [tags]), [vitals] at the end. Slow and frozen frames while it
   /// ran are added by Sentry. [summary] goes on the Health page.
+  ///
+  /// Sentry keeps only about 10 custom measurements on a transaction and
+  /// drops the rest, so a record with more names the ones to keep in
+  /// [measure]: every other number (vitals too) goes as a metric only.
   static void record(
     String name,
     String op, {
@@ -271,6 +275,7 @@ abstract final class Telemetry {
     bool ok = true,
     String? summary,
     String? on,
+    Set<String>? measure,
   }) {
     final where = on ?? screen;
     if (summary != null) HealthLog.instance.add(op.startsWith('ai') ? 'ai' : 'slow', name, summary);
@@ -285,7 +290,7 @@ abstract final class Telemetry {
     void put(Map<String, num?> m, SentryMeasurementUnit unit, String metricUnit) {
       for (final MapEntry(:key, :value) in m.entries) {
         if (value == null || value.isNaN || value.isInfinite) continue;
-        t.setMeasurement(key, value, unit: unit);
+        if (measure == null || measure.contains(key)) t.setMeasurement(key, value, unit: unit);
         Sentry.metrics.distribution('$op.$key', value, unit: metricUnit, attributes: attrs);
       }
     }
@@ -293,13 +298,21 @@ abstract final class Telemetry {
     put(ms, DurationSentryMeasurementUnit.milliSecond, SentryMetricUnit.millisecond);
     put(bytes, InformationSentryMeasurementUnit.byte, SentryMetricUnit.byte);
     put(counts, SentryMeasurementUnit.none, 'none');
-    if (vitals != null) _vitalsOn(t, vitals);
+    if (vitals != null) {
+      _vitalsOn(t, vitals, (key, value, unit, metricUnit) {
+        if (measure == null || measure.contains(key)) {
+          t.setMeasurement(key, value, unit: unit);
+        } else {
+          Sentry.metrics.distribution('$op.$key', value, unit: metricUnit, attributes: attrs);
+        }
+      });
+    }
     unawaited(t.finish(status: ok ? const SpanStatus.ok() : const SpanStatus.internalError(), endTimestamp: (end ?? DateTime.now()).toUtc()));
   }
 
-  static void _vitalsOn(ISentrySpan t, Vitals v) {
+  static void _vitalsOn(ISentrySpan t, Vitals v, void Function(String key, num value, SentryMeasurementUnit unit, String metricUnit) put) {
     void b(String k, int? x) {
-      if (x != null) t.setMeasurement(k, x, unit: InformationSentryMeasurementUnit.byte);
+      if (x != null) put(k, x, InformationSentryMeasurementUnit.byte, SentryMetricUnit.byte);
     }
 
     b('app.memory', v.rss);
@@ -309,9 +322,9 @@ abstract final class Telemetry {
     b('app.memory.java', v.javaHeap);
     b('phone.memory.free', v.phoneFree);
     b('phone.memory.total', v.phoneTotal);
-    if (v.thermal != null) t.setMeasurement('phone.thermal', v.thermal!, unit: SentryMeasurementUnit.none);
-    if (v.headroom != null) t.setMeasurement('phone.thermal.headroom', v.headroom!, unit: SentryMeasurementUnit.none);
-    if (v.battery != null) t.setMeasurement('phone.battery', v.battery!, unit: FractionSentryMeasurementUnit.percent);
+    if (v.thermal != null) put('phone.thermal', v.thermal!, SentryMeasurementUnit.none, 'none');
+    if (v.headroom != null) put('phone.thermal.headroom', v.headroom!, SentryMeasurementUnit.none, 'none');
+    if (v.battery != null) put('phone.battery', v.battery!, FractionSentryMeasurementUnit.percent, SentryMetricUnit.percent);
     if (v.low) t.setTag('low_memory', 'yes');
     t.setTag('charging', v.charging ? 'yes' : 'no');
   }
