@@ -108,15 +108,17 @@ jobs:
           for v in ME_KEYSTORE_PASSWORD ME_KEY_ALIAS ME_KEY_PASSWORD; do
             if [ -z "${!v}" ]; then unset "$v"; fi
           done
+          # 64-bit ARM only: every phone that can run the app's AI, and about half the
+          # size of an APK that also carries 32-bit ARM and x86_64 (emulators, Chromebooks).
           if [ "$GITHUB_REF_TYPE" != tag ]; then
             # A test build: no Shorebird release, which would claim this version.
-            flutter build apk --release
+            flutter build apk --release --target-platform android-arm64
           elif [ -z "$SHOREBIRD_TOKEN" ]; then
             echo "::error::Add the SHOREBIRD_TOKEN secret (see the top of this file)"
             exit 1
           else
             # A Shorebird release, so Dart-only changes can follow as patches.
-            shorebird release android --artifact apk --flutter-version=3.50.2
+            shorebird release android --artifact apk --target-platform android-arm64 --flutter-version=3.50.2
           fi
           rm -f "$ME_KEYSTORE"
           cp build/app/outputs/flutter-apk/app-release.apk "me-${{ steps.version.outputs.version }}.apk"

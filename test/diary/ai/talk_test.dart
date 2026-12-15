@@ -31,9 +31,16 @@ class FakeBackend implements TalkBackend {
   var starts = 0;
   var stops = 0;
   var loaded = 0;
+  bool? mtp;
+
+  /// What the phone says the window holds after each reply (none: it doesn't).
+  int? tokens;
 
   @override
-  Future<void> load(String path) async => loaded++;
+  Future<void> load(String path, {bool mtp = false}) async {
+    loaded++;
+    this.mtp = mtp;
+  }
 
   @override
   Future<void> start(String system, List<(String, String)> history) async {
@@ -43,12 +50,13 @@ class FakeBackend implements TalkBackend {
   }
 
   @override
-  Stream<String> send(String text) async* {
+  Stream<String> send(String text, {void Function(int tokens)? onTokens}) async* {
     sent.add(text);
     final reply = replies.isEmpty ? 'Mm, tell me more.' : replies.removeAt(0);
     for (final w in reply.split(' ')) {
       yield '$w ';
     }
+    if (tokens != null) onTokens?.call(tokens!);
   }
 
   @override
@@ -63,10 +71,36 @@ class _SlowBackend extends FakeBackend {
   StreamController<String>? reply;
 
   @override
-  Stream<String> send(String text) {
+  Stream<String> send(String text, {void Function(int tokens)? onTokens}) {
     sent.add(text);
     return (reply = StreamController<String>()).stream;
   }
+}
+
+/// A model that takes its time to load, until the test lets it.
+class _WakingBackend extends FakeBackend {
+  final loading = Completer<void>();
+
+  @override
+  Future<void> load(String path, {bool mtp = false}) async {
+    await super.load(path, mtp: mtp);
+    await loading.future;
+  }
+}
+
+/// A model whose replies fail (a graphics driver that gave up, say) until
+/// it's loaded again.
+class _FailingBackend extends FakeBackend {
+  var failing = true;
+
+  @override
+  Future<void> load(String path, {bool mtp = false}) async {
+    await super.load(path, mtp: mtp);
+    if (loaded > 1) failing = false;
+  }
+
+  @override
+  Stream<String> send(String text, {void Function(int tokens)? onTokens}) => failing ? Stream.error(Exception('GPU lost')) : super.send(text, onTokens: onTokens);
 }
 
 void main() {
@@ -229,6 +263,25 @@ void main() {
       expect(lines[2], allOf(contains('Long walk with Zara'), contains('(yesterday)')));
     });
 
+    test('recent entries are kept short: the phone reads them all first', () async {
+      final store = await sampleStore();
+      final now = DateTime.now();
+      for (var i = 0; i < 12; i++) {
+        store.putEntry(
+          Entry(
+            id: 'long$i',
+            date: FuzzyDate.of(now.subtract(Duration(days: i))),
+            written: now,
+            text: 'A long day. ' * 40,
+          ),
+        );
+      }
+      final recent = recentEntries(store, now);
+      expect(recent.length, lessThanOrEqualTo(10));
+      expect(recent.fold(0, (a, e) => a + e.text.length.clamp(0, 280)), lessThanOrEqualTo(1600));
+      expect(recent, isNotEmpty);
+    });
+
     test('a talk about an entry has it in full', () async {
       final store = await sampleStore();
       final e = store.entries.firstWhere((e) => e.text.startsWith('Long walk with Zara'));
@@ -352,6 +405,129 @@ void main() {
     });
   });
 
+  group('downloading in pieces', () {
+    late HttpServer server;
+    late Directory dir;
+    final bytes = List.generate(300000, (i) => (i * 31 + i ~/ 977) % 256);
+    final sum = sha256.convert(bytes).toString();
+    final asked = <String?>[];
+    var ranges = true;
+    var dropOnce = false;
+
+    setUp(() async {
+      HttpOverrides.global = null;
+      dir = Directory.systemTemp.createTempSync('pieces');
+      asked.clear();
+      ranges = true;
+      dropOnce = false;
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((req) async {
+        if (req.uri.path == '/model') {
+          req.response.statusCode = HttpStatus.found;
+          req.response.headers.set(HttpHeaders.locationHeader, '/cdn/model');
+          return req.response.close();
+        }
+        final range = req.headers.value(HttpHeaders.rangeHeader);
+        asked.add(range);
+        var from = 0, to = bytes.length;
+        if (range != null && ranges) {
+          final m = RegExp(r'bytes=(\d+)-(\d*)').firstMatch(range)!;
+          from = int.parse(m[1]!);
+          if (m[2]!.isNotEmpty) to = int.parse(m[2]!) + 1;
+          req.response.statusCode = HttpStatus.partialContent;
+        }
+        if (dropOnce && from > 0) {
+          // A connection that breaks partway through a piece.
+          dropOnce = false;
+          req.response.contentLength = to - from;
+          final socket = await req.response.detachSocket();
+          socket.add(bytes.sublist(from, from + (to - from) ~/ 2));
+          await socket.flush();
+          socket.destroy();
+          return;
+        }
+        req.response.add(bytes.sublist(from, to));
+        await req.response.close();
+      });
+    });
+
+    tearDown(() => server.close(force: true));
+
+    ModelFile file() => ModelFile('model.litertlm', 'http://127.0.0.1:${server.port}/model', bytes.length, sum);
+
+    Future<bool> fetch(File out, {bool Function()? cancelled, void Function(int)? onBytes}) {
+      final http = modelClient();
+      return fetchModelFile(
+        http,
+        file(),
+        out,
+        onBytes: onBytes ?? (_) {},
+        cancelled: cancelled ?? () => false,
+        connections: 3,
+        piece: 40000,
+        parallelAt: 1,
+      ).whenComplete(() => http.close(force: true));
+    }
+
+    test('several connections, each piece in its place, checked', () async {
+      final out = File('${dir.path}/model.litertlm');
+      expect(await fetch(out), isTrue);
+      expect(out.readAsBytesSync(), bytes);
+      expect(File('${out.path}.part.plan').existsSync(), isFalse);
+      expect(asked.where((r) => r != null && r.endsWith('-39999')), isNotEmpty, reason: 'asked for pieces, not the whole file');
+      expect(asked.length, greaterThanOrEqualTo(8));
+    });
+
+    test('stopped partway, it carries on from each piece, not from the start', () async {
+      final out = File('${dir.path}/model.litertlm');
+      var have = 0;
+      expect(await fetch(out, onBytes: (n) => have = n, cancelled: () => have > 100000), isFalse);
+      expect(File('${out.path}.part.plan').existsSync(), isTrue);
+      asked.clear();
+      expect(await fetch(out), isTrue);
+      expect(out.readAsBytesSync(), bytes);
+      expect(asked, isNot(contains('bytes=0-39999')), reason: 'the first piece was already here');
+    });
+
+    test('a part from one connection (the app before) is kept', () async {
+      final out = File('${dir.path}/model.litertlm');
+      File('${out.path}.part').writeAsBytesSync(bytes.sublist(0, 123456));
+      expect(await fetch(out), isTrue);
+      expect(out.readAsBytesSync(), bytes);
+      for (final r in asked.whereType<String>()) {
+        expect(int.parse(RegExp(r'bytes=(\d+)').firstMatch(r)![1]!), greaterThanOrEqualTo(123456));
+      }
+    });
+
+    test('a dropped connection: the piece is asked for again', () async {
+      dropOnce = true;
+      final out = File('${dir.path}/model.litertlm');
+      expect(await fetch(out), isTrue);
+      expect(out.readAsBytesSync(), bytes);
+    });
+
+    test('a server that sends only whole files: one connection, from the start', () async {
+      ranges = false;
+      final out = File('${dir.path}/model.litertlm');
+      expect(await fetch(out), isTrue);
+      expect(out.readAsBytesSync(), bytes);
+      expect(File('${out.path}.part.plan').existsSync(), isFalse);
+    });
+
+    test('a file that doesn\'t check out is thrown away', () async {
+      final out = File('${dir.path}/model.litertlm');
+      final http = modelClient();
+      final bad = ModelFile('model.litertlm', file().url, bytes.length, '0' * 64);
+      await expectLater(
+        fetchModelFile(http, bad, out, onBytes: (_) {}, cancelled: () => false, connections: 3, piece: 40000, parallelAt: 1),
+        throwsA(isA<HttpException>()),
+      );
+      http.close(force: true);
+      expect(File('${out.path}.part').existsSync(), isFalse);
+      expect(File('${out.path}.part.plan').existsSync(), isFalse);
+    });
+  });
+
   group('a talk', () {
     late DiaryStore store;
     late Directory dir;
@@ -462,6 +638,80 @@ void main() {
       final again = TalkController(store, resume: (await Talks.instance.latest())!, backend: model);
       await again.open();
       expect(model.history, [('user', 'hi'), ('model', 'Hey you.')]);
+    });
+
+    test('a message sent while it wakes shows at once and goes when it’s ready', () async {
+      final model = _WakingBackend();
+      final c = TalkController(store, backend: model);
+      final opening = c.open();
+      await pumpEventQueue();
+      expect(c.phase, TalkPhase.waking);
+      final sending = c.send('hey');
+      await pumpEventQueue();
+      expect(c.talk.lines.map((l) => l.who), [Who.you, Who.ai]);
+      expect(c.live, isNotNull);
+      expect(model.sent, isEmpty);
+      model.loading.complete();
+      await opening;
+      await sending;
+      expect(model.sent, ['hey']);
+      expect(c.talk.lines.last.text, 'Mm, tell me more.');
+      expect(c.phase, TalkPhase.ready);
+    });
+
+    test('the reply’s words come on their own, not as a change to the whole talk', () async {
+      final model = FakeBackend(['one two three four']);
+      final c = TalkController(store, backend: model);
+      await c.open();
+      var changes = 0, words = 0;
+      c.addListener(() => changes++);
+      c.written.addListener(() => words++);
+      await c.send('hi');
+      expect(words, 4);
+      expect(changes, lessThan(4));
+    });
+
+    test('when the phone says the window is nearly full, it starts again with less', () async {
+      final model = FakeBackend()..tokens = 3500;
+      final c = TalkController(store, backend: model);
+      await c.open();
+      for (var i = 0; i < 6; i++) {
+        await c.send('message $i ${'and more words ' * 20}');
+      }
+      await pumpEventQueue();
+      expect(model.starts, greaterThan(2));
+      expect(model.history!.length, lessThan(c.talk.history.length));
+      // Still starts with you.
+      expect(model.history!.first.$1, 'user');
+    });
+
+    test('a short talk isn’t started again', () async {
+      final model = FakeBackend()..tokens = 900;
+      final c = TalkController(store, backend: model);
+      await c.open();
+      await c.send('hi');
+      await c.send('how are you');
+      await pumpEventQueue();
+      expect(model.starts, 1);
+    });
+
+    test('a reply that fails: loaded again, and the talk carries on', () async {
+      final model = _FailingBackend();
+      final c = TalkController(store, backend: model);
+      await c.open();
+      await c.send('hello?');
+      expect(c.talk.lines.last.text, contains('lost my words'));
+      await pumpEventQueue();
+      expect(model.loaded, 2);
+      await c.send('hello again');
+      expect(c.talk.lines.last.text, 'Mm, tell me more.');
+    });
+
+    test('Gemma brings its drafter; others don’t', () async {
+      final model = FakeBackend();
+      await TalkController(store, backend: model).open();
+      expect(model.mtp, isFalse);
+      expect(talkModels.where((m) => m.mtp).map((m) => m.id), everyElement(startsWith('gemma')));
     });
 
     test('no model yet: the guardrails still answer', () async {

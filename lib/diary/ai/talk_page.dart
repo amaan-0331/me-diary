@@ -1,5 +1,6 @@
-import 'dart:ui' as ui;
+import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -59,14 +60,13 @@ class _TalkPageState extends State<TalkPage> {
 
   /// Following the reply down as it's written, unless you've scrolled up.
   var _follow = true;
+  var _dragged = false;
+  Timer? _following;
 
   @override
   void initState() {
     super.initState();
-    _scroll.addListener(() {
-      _sky.at = Offset(0, -_scroll.offset * .6);
-      if (_scroll.hasClients) _follow = _scroll.position.maxScrollExtent - _scroll.offset < 80;
-    });
+    _scroll.addListener(() => _sky.at = Offset(0, -_scroll.offset * .6));
     _input.addListener(() => setState(() {}));
     WidgetsBinding.instance.addPostFrameCallback((_) => _begin());
   }
@@ -86,8 +86,10 @@ class _TalkPageState extends State<TalkPage> {
     if (!mounted) return;
     final old = _c;
     final c = TalkController(store, resume: resume, about: about, backend: widget.backend ?? const NativeTalkBackend())..addListener(_changed);
+    c.written.addListener(_words);
     setState(() => _c = c);
     old?.removeListener(_changed);
+    old?.written.removeListener(_words);
     old?.dispose();
     await c.loadNudgeState();
     await c.open();
@@ -97,6 +99,26 @@ class _TalkPageState extends State<TalkPage> {
   void _changed() {
     setState(() {});
     if (_follow) _toEnd();
+  }
+
+  /// More of the reply: only it is drawn again (it listens itself), and the
+  /// list follows it down a few times a second rather than at every word.
+  void _words() {
+    if (!_follow || _following != null) return;
+    _following = Timer(const Duration(milliseconds: 120), () {
+      _following = null;
+      if (mounted && _follow) _toEnd();
+    });
+  }
+
+  /// Only your own scrolling decides whether the list follows the reply:
+  /// up and away stops it, back to the end starts it again.
+  bool _scrolled(ScrollNotification n) {
+    if (n is ScrollStartNotification) _dragged = n.dragDetails != null;
+    if ((n is ScrollUpdateNotification && n.dragDetails != null) || (n is ScrollEndNotification && _dragged)) {
+      _follow = n.metrics.maxScrollExtent - n.metrics.pixels < 80;
+    }
+    return false;
   }
 
   void _toEnd({bool jump = false}) {
@@ -114,7 +136,7 @@ class _TalkPageState extends State<TalkPage> {
   void _send([String? text]) {
     final c = _c;
     final t = (text ?? _input.text).trim();
-    if (c == null || t.isEmpty || c.phase == TalkPhase.replying) return;
+    if (c == null || t.isEmpty || c.phase == TalkPhase.replying || c.live != null) return;
     _input.clear();
     _follow = true;
     c.send(t);
@@ -123,7 +145,9 @@ class _TalkPageState extends State<TalkPage> {
 
   @override
   void dispose() {
+    _following?.cancel();
     _c?.removeListener(_changed);
+    _c?.written.removeListener(_words);
     _c?.dispose();
     _scroll.dispose();
     _sky.dispose();
@@ -189,17 +213,24 @@ class _TalkPageState extends State<TalkPage> {
                             stops: [0, .06],
                           ).createShader(r),
                           blendMode: BlendMode.dstIn,
-                          child: ListView.builder(
-                            controller: _scroll,
-                            padding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
-                            itemCount: lines.length,
-                            itemBuilder: (context, i) =>
-                                _Line(key: ObjectKey(lines[i]), line: lines[i], before: i > 0 ? lines[i - 1] : null, live: identical(lines[i], c.live)),
+                          child: NotificationListener<ScrollNotification>(
+                            onNotification: _scrolled,
+                            child: ListView.builder(
+                              controller: _scroll,
+                              padding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
+                              itemCount: lines.length,
+                              itemBuilder: (context, i) => _Line(
+                                key: ObjectKey(lines[i]),
+                                line: lines[i],
+                                before: i > 0 ? lines[i - 1] : null,
+                                written: identical(lines[i], c.live) ? c.written : null,
+                              ),
+                            ),
                           ),
                         ),
                 ),
                 if (c != null && c.phase != TalkPhase.noModel)
-                  _Composer(controller: _input, focus: _focus, replying: c.phase == TalkPhase.replying, onSend: _send, onStop: c.stop),
+                  _Composer(controller: _input, focus: _focus, replying: c.phase == TalkPhase.replying || c.live != null, onSend: _send, onStop: c.stop),
               ],
             ),
           ),
@@ -232,7 +263,10 @@ class _Header extends StatelessWidget {
                   SizedBox(
                     width: 18,
                     height: 18,
-                    child: Center(child: Ember(size: 18, energy: busy ? 1 : 0)),
+                    // Still unless it's working: the header is always in view.
+                    child: Center(
+                      child: Ember(size: 18, energy: busy ? 1 : 0, animate: busy),
+                    ),
                   ),
                   const SizedBox(width: 6),
                   Text('Talk it through', style: Txt.sans(15, weight: FontWeight.w600)),
@@ -388,18 +422,20 @@ class _EntryQuote extends StatelessWidget {
 
 /// One line of the talk: yours, its reply, or one of the app's cards.
 class _Line extends StatelessWidget {
-  const _Line({super.key, required this.line, required this.before, required this.live});
+  const _Line({super.key, required this.line, required this.before, this.written});
 
   final TalkLine line;
   final TalkLine? before;
-  final bool live;
+
+  /// The words so far, while this is the reply being written.
+  final ValueListenable<String>? written;
 
   @override
   Widget build(BuildContext context) {
     final gap = before == null ? 0.0 : (before!.who == line.who ? 10.0 : 22.0);
     final child = switch (line.who) {
       Who.you => _Yours(line),
-      Who.ai => _Reply(line, live: live, after: before),
+      Who.ai => _Reply(line, written: written, after: before),
       Who.crisis => _CrisisCard(line),
       Who.nudge => _NudgeCard(line),
     };
@@ -462,15 +498,26 @@ class _Yours extends StatelessWidget {
 
 /// Its reply: no bubble, just words on the sky, inking in as they come.
 class _Reply extends StatelessWidget {
-  const _Reply(this.line, {required this.live, required this.after});
+  const _Reply(this.line, {required this.written, required this.after});
 
   final TalkLine line;
-  final bool live;
+  final ValueListenable<String>? written;
   final TalkLine? after;
+
+  Widget _words(String text, {required bool live}) => live && text.isEmpty
+      ? Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text('Thinking', style: Txt.sans(13, color: Tone.faint)),
+        )
+      : Semantics(
+          liveRegion: live,
+          child: InkText(text, live: live, style: Txt.serif(17.5, height: 1.6)),
+        );
 
   @override
   Widget build(BuildContext context) {
-    final waiting = live && line.text.isEmpty;
+    final w = written;
+    final live = w != null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -480,15 +527,9 @@ class _Reply extends StatelessWidget {
             SizedBox(width: 22, height: 27, child: Center(child: live ? const Ember(size: 22, energy: 1) : const EmberDot(size: 8))),
             const SizedBox(width: 10),
             Expanded(
-              child: waiting
-                  ? Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Text('Thinking', style: Txt.sans(13, color: Tone.faint)),
-                    )
-                  : Semantics(
-                      liveRegion: live,
-                      child: InkText(line.text, live: live, style: Txt.serif(17.5, height: 1.6)),
-                    ),
+              child: w == null
+                  ? _words(line.text, live: false)
+                  : ValueListenableBuilder<String>(valueListenable: w, builder: (context, text, _) => _words(text, live: true)),
             ),
           ],
         ),
@@ -733,12 +774,14 @@ class _Composer extends StatelessWidget {
             gradient: focus.hasFocus ? const LinearGradient(colors: [Tone.amber, emberRose, emberViolet]) : const LinearGradient(colors: [Tone.edge, Tone.edge]),
             boxShadow: focus.hasFocus ? [BoxShadow(color: emberRose.withValues(alpha: .12), blurRadius: 24)] : null,
           ),
+          // Over the sky alone (the talk scrolls above it, not under), so a
+          // near-solid fill looks the same as frosted glass, without blurring
+          // the sky again every frame it moves.
           child: ClipRRect(
             borderRadius: BorderRadius.circular(27),
-            child: BackdropFilter(
-              filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-              child: Container(
-                color: Tone.card.withValues(alpha: .88),
+            child: ColoredBox(
+              color: Tone.card.withValues(alpha: .94),
+              child: Padding(
                 padding: const EdgeInsets.fromLTRB(18, 4, 6, 4),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.end,

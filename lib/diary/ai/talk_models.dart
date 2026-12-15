@@ -17,6 +17,7 @@ class TalkModel {
     required this.minRam,
     this.warning,
     this.recommended = false,
+    this.mtp = false,
   });
 
   /// Also its folder on the phone: a new file is a new id.
@@ -38,6 +39,10 @@ class TalkModel {
   /// What to know before choosing it.
   final String? warning;
   final bool recommended;
+
+  /// It carries a drafter for speculative decoding (Gemma 4 does): used on
+  /// the graphics chip, where it writes quicker.
+  final bool mtp;
 
   int get bytes => file.bytes;
 
@@ -62,6 +67,7 @@ const talkModels = [
     goodRam: 6.5,
     minRam: 5,
     recommended: true,
+    mtp: true,
   ),
   TalkModel(
     id: 'gemma-4-e4b-1',
@@ -77,6 +83,7 @@ const talkModels = [
     points: ['Thoughtful, natural replies', 'Needs a big phone; slower'],
     goodRam: 10.5,
     minRam: 7,
+    mtp: true,
   ),
   TalkModel(
     id: 'lfm-2.5-1.2b-1',

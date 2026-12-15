@@ -1,6 +1,7 @@
-"""The system prompt for Talk it through, as lib/diary/ai/chat_prompt.dart builds it.
+"""The system prompt for Talk it through, as lib/diary/ai/talk_prompt.dart builds it.
 
-Kept short on purpose: every token here is read by the phone before the first reply.
+Kept short on purpose: every token here is read by the phone before the talk can start. The
+app keeps the recent entries to about 1600 characters in all (ten at most, each cut at 280).
 Keep the two in step when one changes.
 """
 

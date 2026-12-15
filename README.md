@@ -1,7 +1,8 @@
 # Me
 
 **Me - Diary and Life.** A private diary, and your life and your people as lines. Android only
-for now (minSdk 34). Package `dev.amaan.diary`.
+for now (minSdk 34, 64-bit ARM phones: releases are built for arm64 only). Package
+`dev.amaan.diary`.
 
 It started as the diary inside AMN; `git log` keeps that history (brought over with
 `git filter-repo`).
@@ -61,6 +62,21 @@ choose them, kept in `files/ai/` and left out of Android's backup.
   the app's own answer, and replies that claim to be a person or a therapist are replaced. After
   a while it may suggest saying hi to someone from a happier entry (lib/diary/ai/nudge.dart).
   Talks are saved only on the phone.
+
+How Talk it through stays quick (Talk.kt):
+
+- It runs on the phone's graphics chip when it can, and falls back to the processor for good
+  (for that model) if a load or the first reply fails, or the app dies twice trying. On the
+  graphics chip Gemma also uses its drafter (speculative decoding); on the processor the drafter
+  was slower, so it's off there, and only the quick cores are used.
+- The prompt is read as the talk opens (`prefillPrefaceOnInit`), not when you send, and the
+  recent entries in it are kept to about 1600 characters (lib/diary/ai/talk_prompt.dart).
+- After each reply the phone says how full the 4096-token window is; past 3000 the talk starts
+  again with what was said lately.
+- Models download over four connections, in 32 MB pieces that resume where each stopped
+  (lib/diary/ai/download.dart), and are checked with the phone's own SHA-256.
+- `adb logcat -s 'Talk:*'` shows load times and, for each reply, the prompt and writing speed
+  in tokens a second. Never words.
 
 ## Backup
 

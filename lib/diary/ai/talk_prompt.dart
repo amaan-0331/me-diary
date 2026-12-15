@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../model.dart';
 import '../store.dart';
 
@@ -41,19 +43,32 @@ String talkSystemPrompt(DiaryStore store, {DateTime? now, Entry? about}) {
   return b.toString().trim();
 }
 
-/// The last fortnight or so, newest first: at most ten, each cut short.
+/// The last three weeks, newest first: at most ten, and about 1600
+/// characters of their words in all. The phone reads every word of the
+/// prompt before the talk can start; more days are in reach when you name
+/// someone ([diaryNote]).
 List<Entry> recentEntries(DiaryStore store, DateTime now) {
   final from = now.subtract(const Duration(days: 21));
-  return [
-    for (final e in store.entries)
-      if (e.date.date != null && !e.date.date!.isAfter(now) && e.date.date!.isAfter(from) && e.text.trim().isNotEmpty) e,
-  ].take(10).toList();
+  final out = <Entry>[];
+  var words = 0;
+  for (final e in store.entries) {
+    if (e.date.date == null || e.date.date!.isAfter(now) || !e.date.date!.isAfter(from) || e.text.trim().isEmpty) continue;
+    final size = math.min(e.text.trim().length, _entryCut);
+    if (out.isNotEmpty && words + size > _recentWords) break;
+    out.add(e);
+    words += size;
+    if (out.length == 10) break;
+  }
+  return out;
 }
+
+const _entryCut = 280;
+const _recentWords = 1600;
 
 /// "14 Dec: Long day… [heavy, tired]" (with who was there when the words
 /// don't say).
 String entryLine(DiaryStore store, Entry e, DateTime now) {
-  final text = _cut(e.text, 280);
+  final text = _cut(e.text, _entryCut);
   final names = [
     for (final id in e.people)
       if (store.person(id) case final p? when !text.toLowerCase().contains(p.called.toLowerCase())) p.called,

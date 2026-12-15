@@ -58,6 +58,15 @@ android {
     }
 }
 
+// Releases are 64-bit ARM only (release.yml builds with --target-platform android-arm64). Without
+// this, plugins' 32-bit and x86_64 libraries still come along, and a 32-bit phone would install an
+// app with no Flutter engine for it. Debug builds keep them, for x86_64 emulators.
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.packaging.jniLibs.excludes.addAll(listOf("lib/armeabi-v7a/**", "lib/x86/**", "lib/x86_64/**"))
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17

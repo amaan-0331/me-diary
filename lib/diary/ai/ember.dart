@@ -50,6 +50,15 @@ class _EmberState extends State<Ember> with TickerProviderStateMixin {
   void didUpdateWidget(Ember old) {
     super.didUpdateWidget(old);
     if (old.energy != widget.energy) _energy.animateTo(widget.energy, curve: Curves.easeInOutCubic);
+    if (old.animate != widget.animate) {
+      _still = MediaQuery.disableAnimationsOf(context) || !widget.animate;
+      // Coming to rest: it settles where it is rather than jumping back.
+      if (_still) {
+        _turn.stop();
+      } else if (!_turn.isAnimating) {
+        _turn.repeat();
+      }
+    }
   }
 
   @override
@@ -73,14 +82,76 @@ class _EmberState extends State<Ember> with TickerProviderStateMixin {
   );
 }
 
+/// The ember's gradients, made once (for full and faded) and drawn in a
+/// unit circle moved and scaled into place: only the transform and an
+/// opacity change from frame to frame.
+class _Shaders {
+  _Shaders(bool dim) {
+    final strength = dim ? .5 : 1.0;
+    final unit = Rect.fromCircle(center: Offset.zero, radius: 1);
+    // At full glow (1.25): faded by each frame's glow.
+    glow = RadialGradient(
+      colors: [Tone.amber.withValues(alpha: .375), emberRose.withValues(alpha: .175), emberViolet.withValues(alpha: 0)],
+      stops: const [0, .45, 1],
+    ).createShader(unit);
+    lights = [
+      for (final color in [emberViolet, emberRose, Tone.amber])
+        RadialGradient(
+          colors: [
+            color.withValues(alpha: strength),
+            color.withValues(alpha: strength * .6),
+            color.withValues(alpha: 0),
+          ],
+          stops: const [0, .45, 1],
+        ).createShader(unit),
+    ];
+    heart = const RadialGradient(colors: [Color(0xFFFFE9CC), Color(0x00FFE9CC)]).createShader(unit);
+    shade = RadialGradient(
+      center: const Alignment(-.35, -.45),
+      colors: [
+        Colors.white.withValues(alpha: dim ? .05 : .16),
+        Colors.transparent,
+        Colors.black.withValues(alpha: .28),
+      ],
+      stops: const [0, .45, 1],
+    ).createShader(unit);
+    rim = const RadialGradient(colors: [Colors.white, Colors.white, Color(0x00FFFFFF)], stops: [0, .86, 1]).createShader(unit);
+    base = Paint()..color = const Color(0xFF2A2030).withValues(alpha: strength);
+  }
+
+  static final full = _Shaders(false);
+  static final faded = _Shaders(true);
+
+  late final Shader glow, heart, shade, rim;
+  late final List<Shader> lights;
+  late final Paint base;
+}
+
 class _EmberPainter extends CustomPainter {
   _EmberPainter({required this.t, required this.energy, required this.dim});
 
   final double t, energy;
   final bool dim;
 
+  /// [shader] over a circle of [radius] at [at], at [opacity].
+  static void _disc(Canvas canvas, Offset at, double radius, Shader shader, [double opacity = 1]) {
+    canvas
+      ..save()
+      ..translate(at.dx, at.dy)
+      ..scale(radius);
+    canvas.drawCircle(
+      Offset.zero,
+      1,
+      Paint()
+        ..shader = shader
+        ..color = Color.fromRGBO(0, 0, 0, opacity.clamp(0.0, 1.0)),
+    );
+    canvas.restore();
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
+    final s = dim ? _Shaders.faded : _Shaders.full;
     final c = size.center(Offset.zero);
     final r = size.width / 2;
     final a = t * 2 * math.pi;
@@ -89,81 +160,38 @@ class _EmberPainter extends CustomPainter {
     final glow = (dim ? .35 : 1.0) * (.55 + .25 * breath + .45 * energy);
 
     // The light it throws around itself.
-    canvas.drawCircle(
-      c,
-      r * 1.9,
-      Paint()
-        ..shader = RadialGradient(
-          colors: [
-            Tone.amber.withValues(alpha: .30 * glow),
-            emberRose.withValues(alpha: .14 * glow),
-            emberViolet.withValues(alpha: 0),
-          ],
-          stops: const [0, .45, 1],
-        ).createShader(Rect.fromCircle(center: c, radius: r * 1.9)),
-    );
+    _disc(canvas, c, r * 1.9, s.glow, glow / 1.25);
 
     // One orb, with three lights turning inside it. Laid over, not added, so
     // each keeps its colour where it leads instead of burning to white.
     final orb = r * (.74 + .03 * breath + .05 * energy);
     final bounds = Rect.fromCircle(center: c, radius: orb);
-    final strength = dim ? .5 : 1.0;
     final layer = bounds.inflate(r * .05);
     canvas.saveLayer(layer, Paint());
     canvas.clipPath(Path()..addOval(bounds));
-    canvas.drawCircle(c, orb, Paint()..color = const Color(0xFF2A2030).withValues(alpha: strength));
+    canvas.drawCircle(c, orb, s.base);
     final orbit = orb * (.42 + .12 * energy);
-    for (final (color, phase) in [(emberViolet, 4 * math.pi / 3), (emberRose, 2 * math.pi / 3), (Tone.amber, 0.0)]) {
+    for (final (i, phase) in [(0, 4 * math.pi / 3), (1, 2 * math.pi / 3), (2, 0.0)]) {
       final p = c + Offset(math.cos(a + phase), math.sin(a * 1.3 + phase)) * orbit;
-      canvas.drawCircle(
-        p,
-        orb * 1.05,
-        Paint()
-          ..shader = RadialGradient(
-            colors: [
-              color.withValues(alpha: strength),
-              color.withValues(alpha: strength * .6),
-              color.withValues(alpha: 0),
-            ],
-            stops: const [0, .45, 1],
-          ).createShader(Rect.fromCircle(center: p, radius: orb * 1.05)),
-      );
+      _disc(canvas, p, orb * 1.05, s.lights[i]);
     }
     // A warm heart that brightens as it works.
-    canvas.drawCircle(
-      c,
-      orb * .6,
-      Paint()
-        ..shader = RadialGradient(
-          colors: [
-            const Color(0xFFFFE9CC).withValues(alpha: (dim ? .08 : .22) + .4 * energy * (.6 + .4 * breath)),
-            const Color(0xFFFFE9CC).withValues(alpha: 0),
-          ],
-        ).createShader(Rect.fromCircle(center: c, radius: orb * .6)),
-    );
+    _disc(canvas, c, orb * .6, s.heart, (dim ? .08 : .22) + .4 * energy * (.6 + .4 * breath));
     // Rounded by light from above, shade below.
-    canvas.drawCircle(
-      c,
-      orb,
-      Paint()
-        ..shader = RadialGradient(
-          center: const Alignment(-.35, -.45),
-          colors: [
-            Colors.white.withValues(alpha: dim ? .05 : .16),
-            Colors.transparent,
-            Colors.black.withValues(alpha: .28),
-          ],
-          stops: const [0, .45, 1],
-        ).createShader(bounds),
-    );
+    _disc(canvas, c, orb, s.shade);
     // A soft round edge: everything above fades out over the orb's rim. A
     // mask, not a blur, so it costs little on small phones.
-    canvas.drawRect(
-      layer,
-      Paint()
-        ..blendMode = BlendMode.dstIn
-        ..shader = const RadialGradient(colors: [Colors.white, Colors.white, Color(0x00FFFFFF)], stops: [0, .86, 1]).createShader(bounds),
-    );
+    canvas
+      ..save()
+      ..translate(c.dx, c.dy)
+      ..scale(orb)
+      ..drawRect(
+        Rect.fromCircle(center: Offset.zero, radius: layer.width / 2 / orb),
+        Paint()
+          ..blendMode = BlendMode.dstIn
+          ..shader = s.rim,
+      )
+      ..restore();
     canvas.restore();
   }
 
@@ -207,7 +235,14 @@ class InkText extends StatefulWidget {
 class _InkTextState extends State<InkText> with SingleTickerProviderStateMixin {
   static const _fade = Duration(milliseconds: 650);
 
-  /// Where each piece ends, and when it came.
+  /// Only the newest pieces glow: a blurred shadow on every fading word
+  /// costs too much on small phones, and the glow's mostly gone by then.
+  static const _glow = Duration(milliseconds: 260);
+
+  /// Everything before this has cooled: drawn as plain text, in one run.
+  var _settled = 0;
+
+  /// Where each piece still cooling ends, and when it came.
   final _pieces = <(int, Duration)>[];
   late final Ticker _ticker = createTicker((now) {
     _now = now;
@@ -229,10 +264,16 @@ class _InkTextState extends State<InkText> with SingleTickerProviderStateMixin {
     if (!widget.live || _still) return;
     if (!widget.text.startsWith(old.text)) {
       _pieces.clear();
+      _settled = 0;
       return;
     }
     if (widget.text.length > old.text.length) {
-      if (_pieces.isEmpty && old.text.isNotEmpty) _pieces.add((old.text.length, -_fade));
+      if (_pieces.isEmpty && _settled == 0) _settled = old.text.length;
+      // Pieces that have cooled join the plain run. Only now, when the text
+      // has to be laid out again anyway; between pieces only colours change.
+      while (_pieces.isNotEmpty && _now - _pieces.first.$2 >= _fade) {
+        _settled = _pieces.removeAt(0).$1;
+      }
       _pieces.add((widget.text.length, _now));
       if (!_ticker.isActive) _ticker.start();
     }
@@ -247,24 +288,27 @@ class _InkTextState extends State<InkText> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final base = widget.style.color ?? Tone.text;
-    if (_pieces.isEmpty) return Text(widget.text, style: widget.style);
-    final spans = <TextSpan>[];
-    var from = 0;
+    final text = widget.text;
+    if (_pieces.isEmpty) return Text(text, style: widget.style);
+    final from0 = math.min(_settled, text.length);
+    final spans = <TextSpan>[if (from0 > 0) TextSpan(text: text.substring(0, from0))];
+    var from = from0;
     for (final (end, at) in _pieces) {
-      if (end <= from || end > widget.text.length) continue;
-      final p = ((_now - at).inMicroseconds / _fade.inMicroseconds).clamp(0.0, 1.0);
-      final e = Curves.easeOutCubic.transform(p);
+      if (end <= from || end > text.length) continue;
+      final age = _now - at;
+      final e = Curves.easeOutCubic.transform((age.inMicroseconds / _fade.inMicroseconds).clamp(0.0, 1.0));
       final warm = Color.lerp(Tone.amber, base, e)!.withValues(alpha: (e / .35).clamp(0.0, 1.0) * base.a);
+      final g = 1 - (age.inMicroseconds / _glow.inMicroseconds).clamp(0.0, 1.0);
       spans.add(
         TextSpan(
-          text: widget.text.substring(from, end),
+          text: text.substring(from, end),
           style: TextStyle(
             color: warm,
-            shadows: e < 1
+            shadows: g > 0
                 ? [
                     Shadow(
-                      color: Tone.amber.withValues(alpha: .5 * (1 - e)),
-                      blurRadius: 12 * (1 - e),
+                      color: Tone.amber.withValues(alpha: .5 * g),
+                      blurRadius: 10 * g,
                     ),
                   ]
                 : null,
@@ -273,7 +317,7 @@ class _InkTextState extends State<InkText> with SingleTickerProviderStateMixin {
       );
       from = end;
     }
-    if (from < widget.text.length) spans.add(TextSpan(text: widget.text.substring(from)));
+    if (from < text.length) spans.add(TextSpan(text: text.substring(from)));
     return Text.rich(TextSpan(style: widget.style, children: spans));
   }
 }

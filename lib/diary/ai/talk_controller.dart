@@ -26,9 +26,12 @@ enum TalkPhase {
 
 /// How a talk reaches the model: the phone's, or a stand-in in tests.
 abstract class TalkBackend {
-  Future<void> load(String path);
+  /// [mtp]: the model has a drafter, for quicker writing on the graphics chip.
+  Future<void> load(String path, {bool mtp = false});
   Future<void> start(String system, List<(String, String)> history);
-  Stream<String> send(String text);
+
+  /// [onTokens]: how full the talk's window is, once the reply's done.
+  Stream<String> send(String text, {void Function(int tokens)? onTokens});
   Future<void> stop();
   Future<void> idle();
 }
@@ -37,11 +40,11 @@ class NativeTalkBackend implements TalkBackend {
   const NativeTalkBackend();
 
   @override
-  Future<void> load(String path) => TalkEngine.load(path);
+  Future<void> load(String path, {bool mtp = false}) => TalkEngine.load(path, mtp: mtp);
   @override
   Future<void> start(String system, List<(String, String)> history) => TalkEngine.start(system, history);
   @override
-  Stream<String> send(String text) => TalkEngine.send(text);
+  Stream<String> send(String text, {void Function(int tokens)? onTokens}) => TalkEngine.send(text, onTokens: onTokens);
   @override
   Future<void> stop() => TalkEngine.stop();
   @override
@@ -50,6 +53,10 @@ class NativeTalkBackend implements TalkBackend {
 
 /// One talk: your messages through the app's guardrails to the model and
 /// back, the cards the app adds, and saving it all on this phone.
+///
+/// Listeners hear when lines come and go or the phase changes; the words of
+/// the reply being written come on [written] instead, so only that reply is
+/// drawn again for each.
 class TalkController extends ChangeNotifier {
   TalkController(this.store, {SavedTalk? resume, this.about, this.backend = const NativeTalkBackend(), DateTime Function()? clock})
     : _clock = clock ?? DateTime.now,
@@ -64,18 +71,32 @@ class TalkController extends ChangeNotifier {
   TalkPhase phase = TalkPhase.waking;
   String? error;
 
-  /// The reply being written, while [TalkPhase.replying].
+  /// The reply being written, from the moment you send until it's done.
   TalkLine? live;
+
+  /// The words of [live] so far, as they come.
+  final written = ValueNotifier<String>('');
 
   String _system = '';
   final _shown = <String>{};
   StreamSubscription<String>? _reply;
   Future<void>? _opening;
+
+  /// The talk starting again (after Stop, or when its window fills): a
+  /// message waits for it.
+  Future<void>? _restarting;
   bool _disposed = false;
 
-  /// The talk's window is 4096 tokens: past about this many characters,
-  /// it starts again with what was said lately.
+  /// The model's window is 4096 tokens. The phone says how full it is after
+  /// each reply; past [_tokens] (room left for your next message, what the
+  /// diary adds and a reply) the talk starts again with what was said lately.
+  static const _tokens = 3000;
+
+  /// Until the phone has said, or where it can't: about this many
+  /// characters, which is under [_tokens] for English. Learned per talk from
+  /// what the phone says, since other scripts take more tokens a letter.
   static const _window = 9000;
+  double? _charsPerToken;
 
   Future<void> open() => _opening ??= _open();
 
@@ -88,14 +109,15 @@ class TalkController extends ChangeNotifier {
     }
     phase = TalkPhase.waking;
     _notify();
+    _system = talkSystemPrompt(store, now: _clock(), about: about ?? (talk.about == null ? null : store.entry(talk.about!)));
+    for (final e in recentEntries(store, _clock())) {
+      _shown.add(e.id);
+    }
     try {
-      await backend.load(path);
-      _system = talkSystemPrompt(store, now: _clock(), about: about ?? (talk.about == null ? null : store.entry(talk.about!)));
-      for (final e in recentEntries(store, _clock())) {
-        _shown.add(e.id);
-      }
+      await backend.load(path, mtp: TalkAi.instance.usable?.mtp ?? false);
+      // The phone reads the prompt here, before you've sent anything.
       await _restart();
-      phase = TalkPhase.ready;
+      phase = live != null ? TalkPhase.replying : TalkPhase.ready;
     } catch (e) {
       debugPrint('Talk: $e');
       error = '$e';
@@ -104,23 +126,40 @@ class TalkController extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> _restart() async {
+  int get _size => _system.length + talk.history.fold(0, (a, h) => a + h.$2.length);
+
+  Future<void> _restart({int? budget}) {
     var history = talk.history;
-    var size = _system.length + history.fold(0, (a, h) => a + h.$2.length);
-    while (history.length > 2 && size > _window) {
+    var size = _size;
+    final room = budget ?? _window;
+    while (history.length > 2 && size > room) {
       size -= history.first.$2.length;
       history = history.sublist(1);
     }
     // A talk always starts with you.
     if (history.isNotEmpty && history.first.$1 == 'model') history = history.sublist(1);
-    await backend.start(_system, history);
+    return backend.start(_system, history);
   }
 
-  /// Sends what you wrote, through the guardrails.
+  /// Starts the talk again in the background: the reply's already shown,
+  /// and your next message waits for it.
+  void _restartSoon({int? budget}) {
+    final before = _restarting;
+    _restarting = () async {
+      await before;
+      try {
+        await _restart(budget: budget);
+      } catch (e) {
+        debugPrint('Talk: $e');
+      }
+    }();
+  }
+
+  /// Sends what you wrote, through the guardrails. While the model is still
+  /// waking it's shown at once, and goes when it's ready.
   Future<void> send(String text) async {
     final words = text.trim();
-    if (words.isEmpty || phase == TalkPhase.replying) return;
-    if (_opening != null) await _opening;
+    if (words.isEmpty || live != null || phase == TalkPhase.replying) return;
 
     final concern = concernIn(words);
     if (concern == Concern.crisis) {
@@ -142,50 +181,74 @@ class TalkController extends ChangeNotifier {
       await Talks.instance.save(talk);
       return;
     }
-    if (phase != TalkPhase.ready) return;
+
+    if (phase == TalkPhase.noModel || phase == TalkPhase.failed) return;
 
     final note = diaryNote(store, words, _shown, now: _clock());
     final sent = note == null ? words : '$words\n\n$note';
     talk.lines.add(TalkLine(who: Who.you, text: words, sent: sent, at: _clock(), concern: concern == Concern.low));
     final reply = live = TalkLine(who: Who.ai, at: _clock());
     talk.lines.add(reply);
-    phase = TalkPhase.replying;
+    written.value = '';
+    final waking = phase == TalkPhase.waking;
+    if (!waking) phase = TalkPhase.replying;
     _notify();
+
+    await _opening;
+    await _restarting;
+    if (phase == TalkPhase.failed) {
+      reply
+        ..text = 'I couldn’t wake up just now. Try again in a moment?'
+        ..fixed = true;
+      live = null;
+      _notify();
+      return;
+    }
+    phase = TalkPhase.replying;
 
     var raw = '';
     var crossed = false;
+    var failed = false;
+    var asked = false;
+    int? tokens;
     final done = Completer<void>();
-    _reply = backend
-        .send(sent)
-        .listen(
-          (piece) {
-            raw += piece;
-            if (replyCrossesLine(raw)) {
-              crossed = true;
-              reply
-                ..text = safeReply
-                ..fixed = true;
-              backend.stop();
-              _reply?.cancel();
+    if (reply.stopped) {
+      done.complete();
+    } else {
+      asked = true;
+      _reply = backend
+          .send(sent, onTokens: (t) => tokens = t)
+          .listen(
+            (piece) {
+              raw += piece;
+              if (replyCrossesLine(raw)) {
+                crossed = true;
+                reply
+                  ..text = safeReply
+                  ..fixed = true;
+                backend.stop();
+                _reply?.cancel();
+                if (!done.isCompleted) done.complete();
+                return;
+              }
+              reply.text = tidyReply(raw);
+              if (!_disposed) written.value = reply.text;
+            },
+            onError: (Object e) {
+              debugPrint('Talk: $e');
+              failed = true;
+              if (reply.text.isEmpty) {
+                reply
+                  ..text = 'Sorry, I lost my words there. Try again?'
+                  ..fixed = true;
+              }
               if (!done.isCompleted) done.complete();
-              return;
-            }
-            reply.text = tidyReply(raw);
-            _notify();
-          },
-          onError: (Object e) {
-            debugPrint('Talk: $e');
-            if (reply.text.isEmpty) {
-              reply
-                ..text = 'Sorry, I lost my words there. Try again?'
-                ..fixed = true;
-            }
-            if (!done.isCompleted) done.complete();
-          },
-          onDone: () {
-            if (!done.isCompleted) done.complete();
-          },
-        );
+            },
+            onDone: () {
+              if (!done.isCompleted) done.complete();
+            },
+          );
+    }
     await done.future;
     _reply = null;
     live = null;
@@ -195,16 +258,40 @@ class TalkController extends ChangeNotifier {
         ..text = 'I’m here. Tell me more?'
         ..fixed = true;
     }
-    // The model said something that wasn't shown: start it again without it.
-    // Stopped: LiteRT-LM keeps the conversation cancelled, so the next reply
-    // would end before it began. Start it again with what was said so far.
-    if (crossed || reply.stopped) await _restart();
     phase = TalkPhase.ready;
     _maybeNudge();
     _notify();
+
+    if (failed) {
+      // Load again (on the processor, if the graphics chip was what failed)
+      // and carry on from what was said.
+      final path = TalkAi.instance.usablePath;
+      _restarting = () async {
+        try {
+          if (path != null) await backend.load(path, mtp: TalkAi.instance.usable?.mtp ?? false);
+          await _restart();
+        } catch (e) {
+          debugPrint('Talk: $e');
+        }
+      }();
+    } else if (crossed || (reply.stopped && asked)) {
+      // The model said something that wasn't shown: start it again without
+      // it. Stopped: LiteRT-LM keeps the conversation cancelled, so the next
+      // reply would end before it began. Start it again with what was said.
+      _restartSoon(budget: _budget());
+    } else {
+      final t = tokens;
+      if (t != null && t > 0) _charsPerToken = _size / t;
+      if (t != null ? t > _tokens : _size > _window) _restartSoon(budget: _budget());
+    }
     await Talks.instance.save(talk);
-    final size = _system.length + talk.history.fold(0, (a, h) => a + h.$2.length);
-    if (size > _window) await _restart();
+  }
+
+  /// What a talk starting again keeps, in characters: two thirds of the
+  /// window, so it isn't starting again every message.
+  int _budget() {
+    final per = _charsPerToken;
+    return per == null ? _window * 2 ~/ 3 : (_tokens * 2 / 3 * per).round();
   }
 
   /// Cuts the reply short.
@@ -247,6 +334,7 @@ class TalkController extends ChangeNotifier {
     _reply?.cancel();
     if (live != null) backend.stop();
     backend.idle();
+    written.dispose();
     super.dispose();
   }
 }

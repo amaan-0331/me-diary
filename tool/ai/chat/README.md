@@ -44,6 +44,26 @@ loads 0.3 s, because LiteRT-LM caches the prepared weights. The first word came 
 after you leave. The emulator runs on the Mac's cores, so these numbers are not a phone's.
 Talk.kt logs load and reply timings (never words) under the `Talk` tag.
 
+Gemma 4 E2B on the Mac (M3 Pro, LiteRT-LM 0.20.1, a ~1000-token prompt), to choose how the
+phone runs it:
+
+| | Read prompt | Write | First reply |
+| --- | --- | --- | --- |
+| CPU, 4 threads | 515 tokens/s | 42 tokens/s | 2.0 s |
+| CPU + drafter | 512 tokens/s | 35 tokens/s | 2.0 s |
+| GPU | 1670 tokens/s | 84 tokens/s | 0.6 s |
+| GPU + drafter | 2380 tokens/s | 90 tokens/s | 0.4 s |
+
+The drafter (speculative decoding, `SpeculativeDecodingMode.ADAPTIVE`) helps on the graphics
+chip and hurts on the processor, as in Google's numbers for the S26 Ultra (model card). So the app
+tries the GPU with the drafter, then the GPU alone, then the CPU without it. A conversation
+doesn't read its prompt when it's made unless asked (`prefillPrefaceOnInit`): without that the
+first reply waited for the whole prompt to be read, 2 s here and several on a phone.
+
+No NPU: the only phone NPU builds of these models are for Google Tensor G5 and G6 (Pixel 10
+and later), and Qualcomm's for the Snapdragon 8 Elite were taken down. Nothing for Exynos or
+the Snapdragon 8 Gen 3.
+
 ## What the models don't do, so Dart does it
 
 - **Crisis words** go to helplines through a keyword check (lib/diary/ai/guard.dart) before

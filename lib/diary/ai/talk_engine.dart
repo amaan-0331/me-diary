@@ -29,8 +29,23 @@ abstract final class TalkEngine {
     }
   }
 
-  /// Loads the model at [path], if it isn't already.
-  static Future<void> load(String path) => _channel.invokeMethod('load', {'path': path, 'backend': 'cpu'});
+  /// Loads the model at [path], if it isn't already: on the phone's graphics
+  /// chip where it can, with [mtp] (Gemma's drafter, for quicker writing)
+  /// there. Says where it runs, "gpu" or "cpu".
+  static Future<String?> load(String path, {bool mtp = false}) async {
+    final r = await _channel.invokeMapMethod<String, Object?>('load', {'path': path, 'mtp': mtp});
+    return r?['on'] as String?;
+  }
+
+  /// A file's SHA-256 by the phone itself; null where there's no native
+  /// side (tests).
+  static Future<String?> sha256(String path) async {
+    try {
+      return await _channel.invokeMethod<String>('sha256', {'path': path});
+    } on MissingPluginException {
+      return null;
+    }
+  }
 
   /// A fresh talk with [system] as its instructions and [history] (role
   /// "user" or "model", and text) as what's been said.
@@ -42,8 +57,9 @@ abstract final class TalkEngine {
   });
 
   /// Sends [text]; the reply comes as it's written, a piece at a time.
-  /// Stopped replies just end.
-  static Stream<String> send(String text) {
+  /// Stopped replies just end. [onTokens] hears how full the talk's window
+  /// is once it's done.
+  static Stream<String> send(String text, {void Function(int tokens)? onTokens}) {
     final id = ++_next;
     final out = StreamController<String>();
     late final StreamSubscription<Map> sub;
@@ -54,6 +70,7 @@ abstract final class TalkEngine {
         sub.cancel();
         out.close();
       } else if (e['done'] == true) {
+        if (e['tokens'] case final int t when t >= 0) onTokens?.call(t);
         sub.cancel();
         out.close();
       }

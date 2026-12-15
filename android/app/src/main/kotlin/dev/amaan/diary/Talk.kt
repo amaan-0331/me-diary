@@ -18,13 +18,21 @@ import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.ExperimentalApi
+import com.google.ai.edge.litertlm.ExperimentalFlags
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.MessageCallback
 import com.google.ai.edge.litertlm.SamplerConfig
+import com.google.ai.edge.litertlm.SpeculativeDecodingConfig
+import com.google.ai.edge.litertlm.SpeculativeDecodingMode
 import com.google.ai.edge.litertlm.ThinkingConfig
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.io.FileInputStream
+import java.security.MessageDigest
+import java.util.concurrent.CancellationException
 import java.util.concurrent.Executors
 
 /**
@@ -40,6 +48,11 @@ class Talk(private val context: Context) {
     private val main = Handler(Looper.getMainLooper())
     private var engine: Engine? = null
     private var enginePath: String? = null
+
+    /** Where the model runs: "gpu" (the graphics chip, quicker) or "cpu". */
+    private var on = "cpu"
+    // Lazy: Talk is made with the activity, before it can open anything.
+    private val prefs by lazy { context.getSharedPreferences("talk", Context.MODE_PRIVATE) }
     private var conversation: Conversation? = null
     private var words: EventChannel.EventSink? = null
 
@@ -67,10 +80,10 @@ class Talk(private val context: Context) {
                 // What this phone has, for the model list: memory, room, processor, where it is.
                 "device" -> result.success(device())
                 // Loads the model (if it isn't already): as the talk opens, so the first reply
-                // doesn't wait for it. Returns how long it took, in ms.
+                // doesn't wait for it. Says where it runs and how long it took.
                 "load" -> {
                     main.removeCallbacks(release)
-                    run(result) { load(call.argument<String>("path")!!, call.argument<String>("backend") ?: "cpu") }
+                    run(result) { load(call.argument<String>("path")!!, call.argument<Boolean>("mtp") == true) }
                 }
                 // A new talk, or one carried on: the system prompt and what was said so far.
                 "start" -> run(result) {
@@ -100,6 +113,19 @@ class Talk(private val context: Context) {
                     result.success(null)
                 }
                 "close" -> run(result) { closeAll(); null }
+                // A downloaded file's SHA-256, on a thread of its own: the phone's own
+                // (hardware) hashing is many times quicker than Dart's.
+                "sha256" -> {
+                    val path = call.argument<String>("path")!!
+                    Thread {
+                        try {
+                            val sum = sha256(path)
+                            main.post { result.success(sum) }
+                        } catch (e: Throwable) {
+                            main.post { result.error("failed", e.toString(), null) }
+                        }
+                    }.start()
+                }
                 // A helpline: the phone's dialler with the number in, for you to call.
                 "dial" -> result.success(open(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + call.argument<String>("number")!!))))
                 "web" -> result.success(open(Intent(Intent.ACTION_VIEW, Uri.parse(call.argument<String>("url")!!))))
@@ -143,22 +169,110 @@ class Talk(private val context: Context) {
         }
     }
 
-    private fun load(path: String, backend: String): Long {
-        if (engine != null && enginePath == path) return 0
+    /**
+     * The graphics chip first: on most phones it reads the prompt several times quicker and
+     * writes a little quicker too, with less of the phone's memory. Gemma also gets its
+     * "drafter" there (speculative decoding: it guesses a few words ahead and checks them in one
+     * go). On the processor the drafter was slower, so it's left off.
+     *
+     * Not every phone's graphics driver copes. A load or first reply that fails is remembered
+     * for this model and the processor is used from then on; so is one that never came back
+     * (the driver took the app down), counted by [TRIES].
+     */
+    private fun load(path: String, mtp: Boolean): Map<String, Any> {
+        val key = "on:$path:${File(path).length()}"
+        // Already here, unless it's on the graphics chip and that just failed.
+        if (engine != null && enginePath == path && !(on == "gpu" && prefs.getString(key, null) == "cpu")) return mapOf("ms" to 0, "on" to on)
         closeAll()
+        dropStaleCaches(path)
         val t = SystemClock.elapsedRealtime()
+        if (prefs.getInt(TRIES, 0) >= 2) prefs.edit().putString(key, "cpu").putInt(TRIES, 0).commit()
+        var tried = prefs.getString(key, null) ?: if (mtp) "gpu+mtp" else "gpu"
+        while (engine == null && tried != "cpu") {
+            prefs.edit().putInt(TRIES, prefs.getInt(TRIES, 0) + 1).commit()
+            try {
+                engine = open(path, gpu = true, mtp = tried == "gpu+mtp")
+                on = "gpu"
+                prefs.edit().putString(key, tried).commit()
+                gpuKey = key
+            } catch (e: UnsatisfiedLinkError) {
+                throw e
+            } catch (e: Throwable) {
+                Log.w(TAG, "$tried didn't start: $e")
+                prefs.edit().putInt(TRIES, 0).commit()
+                tried = if (tried == "gpu+mtp") "gpu" else "cpu"
+                if (tried == "cpu") noGpu(path, key)
+            }
+        }
+        if (engine == null) {
+            engine = open(path, gpu = false, mtp = false)
+            on = "cpu"
+            prefs.edit().putInt(TRIES, 0).commit()
+        }
+        enginePath = path
+        val ms = SystemClock.elapsedRealtime() - t
+        Log.i(TAG, "loaded on $tried in $ms ms")
+        return mapOf("ms" to ms, "on" to on)
+    }
+
+    /** Set while a model on the graphics chip hasn't yet written a reply. */
+    private var gpuKey: String? = null
+
+    // The benchmark flag only adds timings to the log: prompt read and words written a second.
+    @OptIn(ExperimentalApi::class)
+    private fun open(path: String, gpu: Boolean, mtp: Boolean): Engine {
+        ExperimentalFlags.enableBenchmark = true
         val config = EngineConfig(
             modelPath = path,
-            backend = if (backend == "gpu") Backend.GPU() else Backend.CPU(numOfThreads = 4),
+            backend = if (gpu) Backend.GPU() else Backend.CPU(numOfThreads = fastCores()),
             maxNumTokens = MAX_TOKENS,
             // LiteRT-LM keeps a prepared copy of the weights here, so the next load is quicker.
             cacheDir = context.cacheDir.path,
+            speculativeDecodingConfig = if (mtp) SpeculativeDecodingConfig(SpeculativeDecodingMode.ADAPTIVE) else null,
         )
-        engine = Engine(config).also { it.initialize() }
-        enginePath = path
-        val ms = SystemClock.elapsedRealtime() - t
-        Log.i(TAG, "loaded on $backend in $ms ms")
-        return ms
+        val e = Engine(config)
+        try {
+            e.initialize()
+        } catch (t: Throwable) {
+            try {
+                e.close()
+            } catch (_: Throwable) {
+            }
+            throw t
+        }
+        return e
+    }
+
+    /** The graphics chip didn't work out for this model: the processor from now on. */
+    private fun noGpu(path: String, key: String) {
+        prefs.edit().putString(key, "cpu").putInt(TRIES, 0).commit()
+        gpuKey = null
+        // Its prepared copy for the graphics chip (as big as the model's weights) isn't needed.
+        val name = File(path).name
+        context.cacheDir.listFiles()?.filter { it.name.startsWith("${name}_") && it.name.contains("mldrift") }?.forEach { it.delete() }
+    }
+
+    /** Prepared copies of models no longer here (a model you swapped for another). */
+    private fun dropStaleCaches(path: String) {
+        val f = File(path)
+        context.cacheDir.listFiles()?.filter { it.name.startsWith("${f.name}_") && !it.name.contains("_${f.length()}") }?.forEach { it.delete() }
+    }
+
+    /**
+     * Threads for the processor: its quick cores, not the small ones that save battery (a thread
+     * on one of those holds the rest up). 4 on a Galaxy A55, 6 on an S24 Ultra.
+     */
+    private fun fastCores(): Int {
+        val max = (0 until Runtime.getRuntime().availableProcessors()).mapNotNull { i ->
+            try {
+                File("/sys/devices/system/cpu/cpu$i/cpufreq/cpuinfo_max_freq").readText().trim().toLong()
+            } catch (_: Throwable) {
+                null
+            }
+        }
+        if (max.isEmpty()) return 4
+        val fast = max.count { it > max.min() }
+        return (if (fast == 0) max.size else fast).coerceIn(2, 6)
     }
 
     private fun start(system: String, history: List<Map<String, String>>) {
@@ -171,6 +285,9 @@ class Talk(private val context: Context) {
                 samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = 0.8, seed = 0),
                 maxOutputToken = MAX_REPLY,
                 thinkingConfig = ThinkingConfig(false),
+                // Reads the prompt and what was said now, as the talk opens, rather than when you
+                // send: the first reply then starts almost at once.
+                prefillPrefaceOnInit = true,
             ),
         )
     }
@@ -183,7 +300,8 @@ class Talk(private val context: Context) {
         }
         val done = Object()
         var finished = false
-        // Timings only, never words: how long to the first piece, and pieces a second after it.
+        var failed: Throwable? = null
+        // Timings only, never words: how long to the first piece, and how quick after it.
         val t = SystemClock.elapsedRealtime()
         var first = 0L
         var pieces = 0
@@ -199,27 +317,67 @@ class Talk(private val context: Context) {
                 }
 
                 override fun onDone() {
-                    val ms = SystemClock.elapsedRealtime() - first
-                    Log.i(TAG, "reply: first piece ${first - t} ms, $pieces pieces in $ms ms (${if (ms > 0) pieces * 1000 / ms else 0}/s)")
-                    emit(mapOf("id" to id, "done" to true))
                     synchronized(done) { finished = true; done.notifyAll() }
                 }
 
                 override fun onError(throwable: Throwable) {
-                    // Stop cuts a reply short with a cancellation: that's a finished reply too.
-                    if (throwable is java.util.concurrent.CancellationException || replying != id) {
-                        emit(mapOf("id" to id, "done" to true, "stopped" to true))
-                    } else {
-                        emit(mapOf("id" to id, "error" to throwable.toString()))
-                    }
-                    synchronized(done) { finished = true; done.notifyAll() }
+                    synchronized(done) { failed = throwable; finished = true; done.notifyAll() }
                 }
             })
             // One reply at a time: the worker waits for this one before taking the next call.
             synchronized(done) { while (!finished) done.wait() }
         } catch (e: Throwable) {
-            emit(mapOf("id" to id, "error" to e.toString()))
+            failed = e
         }
+        val f = failed
+        // Stop cuts a reply short with a cancellation: that's a finished reply too.
+        if (f != null && f !is CancellationException && replying == id) {
+            Log.w(TAG, "reply failed on $on after $pieces pieces: $f")
+            // On the graphics chip, before it ever wrote: the processor from the next load.
+            if (on == "gpu" && pieces == 0) enginePath?.let { p -> gpuKey?.let { noGpu(p, it) } }
+            emit(mapOf("id" to id, "error" to f.toString()))
+            return
+        }
+        if (pieces > 0 && gpuKey != null) {
+            gpuKey = null
+            prefs.edit().putInt(TRIES, 0).commit()
+        }
+        log(c, t, first, pieces)
+        // How full the talk's window is, so the app knows when to start it again.
+        val tokens = try {
+            c.getTokenCount()
+        } catch (_: Throwable) {
+            -1
+        }
+        emit(mapOf("id" to id, "done" to true, "stopped" to (f != null), "tokens" to tokens))
+    }
+
+    @OptIn(ExperimentalApi::class)
+    private fun log(c: Conversation, t: Long, first: Long, pieces: Int) {
+        val ms = SystemClock.elapsedRealtime() - first
+        val b = try {
+            c.getBenchmarkInfo()
+        } catch (_: Throwable) {
+            null
+        }
+        Log.i(
+            TAG,
+            "reply on $on: first piece ${first - t} ms, $pieces pieces in $ms ms" +
+                (b?.let { " · read ${it.lastPrefillTokenCount} tokens at ${it.lastPrefillTokensPerSecond.toInt()}/s, wrote ${it.lastDecodeTokenCount} at ${it.lastDecodeTokensPerSecond.toInt()}/s" } ?: ""),
+        )
+    }
+
+    private fun sha256(path: String): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        FileInputStream(path).use { s ->
+            val buf = ByteArray(1 shl 20)
+            while (true) {
+                val n = s.read(buf)
+                if (n < 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun emit(event: Map<String, Any>) {
@@ -238,6 +396,11 @@ class Talk(private val context: Context) {
         }
         engine = null
         enginePath = null
+        // Closed cleanly: whatever was being tried didn't take the app down.
+        if (gpuKey != null) {
+            gpuKey = null
+            prefs.edit().putInt(TRIES, 0).commit()
+        }
     }
 
     fun detach() {
@@ -248,6 +411,9 @@ class Talk(private val context: Context) {
     companion object {
         private const val TAG = "Talk"
         private const val IDLE_MS = 60_000L
+
+        /** Loads on the graphics chip that started and never finished a reply or closed. */
+        private const val TRIES = "gpu tries"
 
         /** The talk's whole window (system prompt, what was said, the reply), in tokens. */
         private const val MAX_TOKENS = 4096
