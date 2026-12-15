@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'diary/ai/ai.dart';
+import 'diary/ai/talk_ai.dart';
 import 'diary/diary_shell.dart';
 import 'diary/quick_note.dart';
 import 'diary/store.dart';
@@ -10,6 +11,7 @@ import 'update/update_flow.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   Ai.init();
+  TalkAi.init();
   runApp(const DiaryScope(child: MeApp(checkUpdates: true)));
 }
 

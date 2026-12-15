@@ -1,0 +1,183 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+
+enum Who {
+  you,
+  ai,
+
+  /// The app's helplines, shown instead of a reply.
+  crisis,
+
+  /// The app pointing you to someone, with a lighter memory.
+  nudge,
+}
+
+/// One thing said in a talk, or a card the app showed.
+class TalkLine {
+  TalkLine({required this.who, this.text = '', this.sent, DateTime? at, this.person, this.entry, this.stopped = false, this.fixed = false, this.concern = false})
+    : at = at ?? DateTime.now();
+
+  final Who who;
+  String text;
+
+  /// For you: what the model was given (your words, and any diary note).
+  final String? sent;
+  final DateTime at;
+
+  /// For a nudge: who, and the memory.
+  final String? person;
+  final String? entry;
+
+  /// A reply cut short with Stop.
+  bool stopped;
+
+  /// A reply written by the app, not the model.
+  bool fixed;
+
+  /// A heavy message: helplines are shown beside the reply.
+  bool concern;
+
+  Map<String, Object?> toJson() => {
+    'who': who.name,
+    if (text.isNotEmpty) 'text': text,
+    'sent': ?sent,
+    'at': at.millisecondsSinceEpoch,
+    'person': ?person,
+    'entry': ?entry,
+    if (stopped) 'stopped': true,
+    if (fixed) 'fixed': true,
+    if (concern) 'concern': true,
+  };
+
+  factory TalkLine.fromJson(Map j) => TalkLine(
+    who: Who.values.asNameMap()[j['who']] ?? Who.ai,
+    text: j['text'] as String? ?? '',
+    sent: j['sent'] as String?,
+    at: DateTime.fromMillisecondsSinceEpoch(j['at'] as int),
+    person: j['person'] as String?,
+    entry: j['entry'] as String?,
+    stopped: j['stopped'] == true,
+    fixed: j['fixed'] == true,
+    concern: j['concern'] == true,
+  );
+}
+
+/// A talk: what was said, and the entry it started from, if any.
+class SavedTalk {
+  SavedTalk({required this.id, required this.started, this.about, List<TalkLine>? lines}) : lines = lines ?? [];
+
+  final String id;
+  final DateTime started;
+  final String? about;
+  final List<TalkLine> lines;
+
+  bool get crisis => lines.any((l) => l.who == Who.crisis);
+  bool get nudged => lines.any((l) => l.who == Who.nudge);
+  int get yourMessages => lines.where((l) => l.who == Who.you).length;
+
+  /// Your first words: the talk's name in the list.
+  String get title {
+    for (final l in lines) {
+      if (l.who == Who.you && l.text.trim().isNotEmpty) return l.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    }
+    return 'A talk';
+  }
+
+  /// What the model was told so far, for carrying on: your words as sent
+  /// and its replies (the app's cards and own answers left out).
+  List<(String, String)> get history => [
+    for (final l in lines)
+      if (l.who == Who.you && !l.fixed) ('user', l.sent ?? l.text) else if (l.who == Who.ai && !l.fixed && l.text.isNotEmpty) ('model', l.text),
+  ];
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'started': started.millisecondsSinceEpoch,
+    'about': ?about,
+    'lines': [for (final l in lines) l.toJson()],
+  };
+
+  factory SavedTalk.fromJson(Map j) => SavedTalk(
+    id: j['id'] as String,
+    started: DateTime.fromMillisecondsSinceEpoch(j['started'] as int),
+    about: j['about'] as String?,
+    lines: [for (final l in (j['lines'] as List? ?? const [])) TalkLine.fromJson(l as Map)],
+  );
+}
+
+/// Talks kept on this phone (ai/talks/), one file each. Never in the diary,
+/// its backups or anywhere else.
+class Talks extends ChangeNotifier {
+  Talks._();
+
+  static Talks instance = Talks._();
+
+  Directory? _dir;
+
+  @visibleForTesting
+  static void reset({Directory? dir}) => instance = Talks._().._dir = dir;
+
+  Future<Directory> get _folder async => _dir ??= Directory('${(await getApplicationSupportDirectory()).path}/ai/talks');
+
+  /// Newest first, read in full (talks are small).
+  Future<List<SavedTalk>> all() async {
+    final dir = await _folder;
+    if (!dir.existsSync()) return [];
+    final out = <SavedTalk>[];
+    for (final f in dir.listSync().whereType<File>()) {
+      if (!f.path.endsWith('.json') || f.path.endsWith('meta.json')) continue;
+      try {
+        out.add(SavedTalk.fromJson(jsonDecode(await f.readAsString()) as Map));
+      } catch (e) {
+        debugPrint('Talks: $e');
+      }
+    }
+    return out..sort((a, b) => b.started.compareTo(a.started));
+  }
+
+  Future<SavedTalk?> latest() async => (await all()).firstOrNull;
+
+  Future<void> save(SavedTalk t) async {
+    if (t.lines.isEmpty) return;
+    final dir = await _folder;
+    await dir.create(recursive: true);
+    final f = File('${dir.path}/${t.id}.json');
+    final tmp = File('${f.path}.tmp');
+    await tmp.writeAsString(jsonEncode(t.toJson()));
+    await tmp.rename(f.path);
+    notifyListeners();
+  }
+
+  Future<void> delete(String id) async {
+    final f = File('${(await _folder).path}/$id.json');
+    if (f.existsSync()) await f.delete();
+    notifyListeners();
+  }
+
+  Future<void> deleteAll() async {
+    final dir = await _folder;
+    if (dir.existsSync()) await dir.delete(recursive: true);
+    notifyListeners();
+  }
+
+  File _meta(Directory d) => File('${d.path}/meta.json');
+
+  /// When a talk last pointed you to someone.
+  Future<DateTime?> lastNudge() async {
+    try {
+      final j = jsonDecode(await _meta(await _folder).readAsString()) as Map;
+      return DateTime.fromMillisecondsSinceEpoch(j['lastNudge'] as int);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> nudged(DateTime at) async {
+    final dir = await _folder;
+    await dir.create(recursive: true);
+    await _meta(dir).writeAsString(jsonEncode({'lastNudge': at.millisecondsSinceEpoch}));
+  }
+}

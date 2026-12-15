@@ -3,17 +3,23 @@
      diary's words go with it; its photos are too big to risk, so they're left
      to the diary's own Google Drive backup (DriveBackup.kt). That backup's
      settings stay behind too: a new phone starts unconnected, and offers to
-     restore the backup it finds once you sign in. -->
+     restore the backup it finds once you sign in.
+
+     AI on this phone (files/ai/) stays on this phone: its models are far over
+     25 MB (one would stop the whole backup), the talks are kept only here, and
+     AI is turned on phone by phone. A new phone downloads the model again. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="root" path="app_flutter/diary/photos/" />
         <exclude domain="root" path="app_flutter/diary/photos.restore/" />
         <exclude domain="sharedpref" path="me_backup.xml" />
         <exclude domain="sharedpref" path="me_local_backup.xml" />
+        <exclude domain="file" path="ai/" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="root" path="app_flutter/diary/photos.restore/" />
         <exclude domain="sharedpref" path="me_backup.xml" />
         <exclude domain="sharedpref" path="me_local_backup.xml" />
+        <exclude domain="file" path="ai/" />
     </device-transfer>
 </data-extraction-rules>

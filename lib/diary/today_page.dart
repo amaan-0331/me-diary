@@ -2,6 +2,7 @@ import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'ai/ai_setup.dart';
+import 'ai/talk_page.dart';
 import 'entry_page.dart';
 import 'model.dart';
 import 'settings_page.dart';
@@ -54,6 +55,8 @@ class TodayPage extends StatelessWidget {
                   Expanded(
                     child: Text('${weekdayName(now).toUpperCase()} · ${now.day} ${monthName(now.month).toUpperCase()}', style: Txt.caps(size: 13)),
                   ),
+                  const TalkButton(),
+                  const SizedBox(width: 8),
                   RoundButton(
                     icon: FluentIcons.search_24_regular,
                     label: 'Search your diary',

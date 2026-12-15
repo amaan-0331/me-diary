@@ -5,6 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import '../update/update_flow.dart';
 import 'ai/ai.dart';
 import 'ai/ai_setup.dart';
+import 'ai/talk_ai.dart';
+import 'ai/talk_models.dart';
+import 'ai/talk_models_page.dart';
 import 'backup.dart';
 import 'model.dart';
 import 'sheets.dart';
@@ -386,14 +389,25 @@ class _AiCard extends StatelessWidget {
                 child: LinearProgressIndicator(value: ai.progress, minHeight: 4, color: Tone.amber, backgroundColor: Tone.edge),
               ),
             ),
-          _Setting(
-            title: 'Talk it through',
-            value: 'Chat about your day, on your phone',
-            trailing: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(color: Tone.raised, borderRadius: BorderRadius.circular(10)),
-              child: Text('Soon', style: Txt.sans(12, color: Tone.sub, weight: FontWeight.w500)),
-            ),
+          ListenableBuilder(
+            listenable: TalkAi.instance,
+            builder: (context, _) {
+              final talk = TalkAi.instance;
+              final m = talk.chosen;
+              final value = m == null
+                  ? (talk.possible ? 'Chat about your day, on your phone' : 'This phone can’t run it')
+                  : switch (talk.state) {
+                      ModelState.ready => '${m.name} · uses ${sizeLabel(m.bytes)}',
+                      ModelState.downloading => '${m.name} · downloading ${(talk.progress * 100).floor()}%',
+                      ModelState.failed => '${m.name} · the download stopped',
+                      _ => m.name,
+                    };
+              return _Setting(
+                title: 'Talk it through',
+                value: value,
+                onTap: talk.possible ? () => Navigator.push(context, TalkModelsPage.route(thenTalk: false)) : null,
+              );
+            },
           ),
           if (ai.downloaded && state != ModelState.downloading)
             Align(

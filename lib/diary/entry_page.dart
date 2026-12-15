@@ -1,6 +1,7 @@
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'ai/talk_page.dart';
 import 'feeling.dart';
 import 'model.dart';
 import 'person_page.dart';
@@ -75,6 +76,7 @@ class EntryPage extends StatelessWidget {
                 children: [
                   RoundButton(icon: FluentIcons.arrow_left_24_regular, label: 'Back', onTap: () => Navigator.maybePop(context)),
                   const Spacer(),
+                  if (e.text.trim().isNotEmpty) TalkAboutButton(entryId: id),
                   TextButton(
                     onPressed: () => Navigator.push(context, WritePage.route(entryId: id)),
                     child: Text('Edit', style: Txt.sans(15, color: Tone.soft, weight: FontWeight.w500)),

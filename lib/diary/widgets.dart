@@ -100,8 +100,11 @@ class BigButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final off = onTap == null;
     final bg = primary ? (off ? Tone.edge : Tone.amber) : Colors.transparent;
-    final fg = primary ? (off ? Tone.faint : Tone.onAmber) : Tone.text;
-    return Material(
+    final fg = primary ? (off ? Tone.faint : Tone.onAmber) : (off ? Tone.faint : Tone.text);
+    return Semantics(
+      button: true,
+      enabled: !off,
+      child: Material(
       color: bg,
       shape: StadiumBorder(side: primary ? BorderSide.none : const BorderSide(color: Tone.edge)),
       child: InkWell(
@@ -122,6 +125,7 @@ class BigButton extends StatelessWidget {
             ],
           ),
         ),
+      ),
       ),
     );
   }

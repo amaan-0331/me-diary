@@ -45,11 +45,15 @@ android {
         }
     }
 
-    // LiteRT (Ai.kt) for ARM phones only: its x86_64 library is 8 MB, for emulators and
-    // Chromebooks, where the AI simply says it isn't available.
+    // LiteRT (Ai.kt, Talk.kt) for ARM phones only: its x86_64 libraries are 8 MB and more, for emulators and
+    // Chromebooks, where the AI simply says it isn't available. Talk it through is 64-bit only, so
+    // 32-bit phones don't need its GPU library either.
     packaging {
         jniLibs {
             excludes += "lib/x86_64/libLiteRt.so"
+            excludes += "lib/x86_64/liblitertlm_jni.so"
+            excludes += "lib/x86_64/libLiteRtClGlAccelerator.so"
+            excludes += "lib/armeabi-v7a/libLiteRtClGlAccelerator.so"
         }
     }
 }
@@ -70,4 +74,6 @@ dependencies {
     implementation("androidx.work:work-runtime:2.10.0")
     // AI on this phone (Ai.kt): runs the feelings model on the CPU.
     implementation("com.google.ai.edge.litert:litert:2.4.1")
+    // Talk it through (Talk.kt): runs the chat model you chose.
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1")
 }

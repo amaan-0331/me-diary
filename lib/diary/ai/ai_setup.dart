@@ -8,6 +8,8 @@ import '../suggestion_row.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'ai.dart';
+import 'ember.dart';
+import 'talk_models_page.dart';
 
 /// "36 MB".
 String downloadSize() => '${(Ai.downloadBytes / 1e6).round()} MB';
@@ -281,9 +283,9 @@ class _AiSetupState extends State<AiSetup> {
           body: [
             _Progress(ai),
             const SizedBox(height: 28),
-            Text('COMING SOON', style: Txt.caps(color: Tone.faint, size: 11.5)),
+            Text('ALSO ON YOUR PHONE', style: Txt.caps(color: Tone.faint, size: 11.5)),
             const SizedBox(height: 10),
-            const _Soon(),
+            const _TalkCard(),
           ],
           bottom: [
             if (ai.state == ModelState.failed) ...[
@@ -376,29 +378,37 @@ class _Progress extends StatelessWidget {
   }
 }
 
-/// Talking it through: next.
-class _Soon extends StatelessWidget {
-  const _Soon();
+/// Talk it through: the other thing AI can do here, a tap away.
+class _TalkCard extends StatelessWidget {
+  const _TalkCard();
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: Tone.edge)),
-    child: Row(
-      children: [
-        const Icon(FluentIcons.chat_multiple_24_regular, color: Tone.soft),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Talk it through', style: Txt.sans(15, weight: FontWeight.w600)),
-              const SizedBox(height: 2),
-              Text('Chat about your day, on your phone', style: Txt.sans(13, color: Tone.sub)),
-            ],
-          ),
+  Widget build(BuildContext context) => Material(
+    color: Tone.card,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: Tone.edge)),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(18),
+      onTap: () => Navigator.push(context, TalkModelsPage.route()),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            const Ember(size: 34),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Talk it through', style: Txt.sans(15, weight: FontWeight.w600)),
+                  const SizedBox(height: 2),
+                  Text('Chat about your day, on your phone', style: Txt.sans(13, color: Tone.sub)),
+                ],
+              ),
+            ),
+            const Icon(FluentIcons.chevron_right_20_regular, color: Tone.faint),
+          ],
         ),
-      ],
+      ),
     ),
   );
 }

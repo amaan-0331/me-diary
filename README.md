@@ -11,6 +11,7 @@ lib/
   main.dart               Opens straight into the diary; quickNote, the pencil's entry point
   diary/                  Diary: Today, Write, Browse, entries, settings and backup
     lines/                Lines: layout, animated painter, People and connection sheets
+    ai/                   AI on this phone: feeling suggestions and Talk it through
   update/                 Updates from GitHub Releases and Shorebird (package:self_updater)
 android/app/src/main/kotlin/dev/amaan/diary/
   MainActivity.kt         The me/diary and me/backup channels
@@ -18,6 +19,8 @@ android/app/src/main/kotlin/dev/amaan/diary/
   NoteWidget.kt           The pencil widget
   DriveBackup.kt          Google Drive backup (WorkManager)
   LocalBackup.kt          The copy in Documents/Me
+  Ai.kt                   The feelings model (LiteRT)
+  Talk.kt                 The chat model for Talk it through (LiteRT-LM)
 ```
 
 ## Run
@@ -45,6 +48,19 @@ own engine, so it never holds the diary in memory alongside the app. The note is
 `diary/inbox/<id>.json`; if Me has the diary open it takes the note in at once (`me/diary`),
 otherwise the card does, and asks for a backup. Anything left in the inbox is taken in the next
 time the diary opens.
+
+## AI on this phone
+
+Opt-in, phone by phone, and nothing leaves the phone. Models are downloaded only after you
+choose them, kept in `files/ai/` and left out of Android's backup.
+
+- **Feelings**: suggested as you write, by a 36 MB model (tool/ai/README.md).
+- **Talk it through**: a chat about your day and your diary with a model you pick from a short
+  list (lib/diary/ai/talk_models.dart, tests in tool/ai/chat/README.md). The guardrails are Dart,
+  not the model: crisis words get helplines (lib/diary/ai/guard.dart), "be my therapist" gets
+  the app's own answer, and replies that claim to be a person or a therapist are replaced. After
+  a while it may suggest saying hi to someone from a happier entry (lib/diary/ai/nudge.dart).
+  Talks are saved only on the phone.
 
 ## Backup
 

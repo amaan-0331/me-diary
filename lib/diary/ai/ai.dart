@@ -1,23 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:isolate';
-
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'download.dart';
 import 'feelings.dart';
 
-/// A file a model needs, and how to tell it's the right one.
-class ModelFile {
-  const ModelFile(this.name, this.url, this.bytes, this.sha256);
-
-  final String name;
-  final String url;
-  final int bytes;
-  final String sha256;
-}
+export 'download.dart' show ModelFile;
 
 const _release = 'https://github.com/amaan-0331/me-diary/releases/download/models-feelings-1';
 
@@ -202,9 +192,7 @@ class Ai extends ChangeNotifier {
     state = ModelState.downloading;
     progress = 0;
     notifyListeners();
-    final http = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 20)
-      ..userAgent = 'Me diary';
+    final http = modelClient();
     try {
       if (!await Feelings.supported()) throw FeelingsUnsupported();
       await Directory(modelPath).create(recursive: true);
@@ -216,7 +204,7 @@ class Ai extends ChangeNotifier {
           done += f.bytes;
           continue;
         }
-        final got = await _fetch(http, f, out, (n) {
+        final got = await fetchModelFile(http, f, out, cancelled: () => _cancel, onBytes: (n) {
           final p = (done + n) / total;
           if (p - progress >= .005 || p >= 1) {
             progress = p;
@@ -243,46 +231,4 @@ class Ai extends ChangeNotifier {
       notifyListeners();
     }
   }
-
-  /// One file, into [out]: false if turned off meanwhile.
-  Future<bool> _fetch(HttpClient http, ModelFile f, File out, void Function(int) onBytes) async {
-    final part = File('${out.path}.part');
-    var have = part.existsSync() ? part.lengthSync() : 0;
-    if (have >= f.bytes) {
-      await part.delete();
-      have = 0;
-    }
-    final req = await http.getUrl(Uri.parse(f.url));
-    if (have > 0) req.headers.set(HttpHeaders.rangeHeader, 'bytes=$have-');
-    final res = await req.close();
-    if (res.statusCode == HttpStatus.ok) {
-      // The whole file again: start over.
-      have = 0;
-    } else if (res.statusCode != HttpStatus.partialContent) {
-      throw HttpException('HTTP ${res.statusCode}', uri: Uri.parse(f.url));
-    }
-    final sink = part.openWrite(mode: have > 0 ? FileMode.append : FileMode.write);
-    try {
-      // A connection that goes quiet is a dropped one: stop, to carry on later.
-      await for (final chunk in res.timeout(const Duration(seconds: 30))) {
-        if (_cancel) return false;
-        sink.add(chunk);
-        have += chunk.length;
-        onBytes(have);
-      }
-    } finally {
-      await sink.close();
-    }
-    if (have != f.bytes) throw HttpException('Got $have of ${f.bytes} bytes', uri: Uri.parse(f.url));
-    final path = part.path;
-    final sum = await Isolate.run(() => _sha256(path));
-    if (sum != f.sha256) {
-      await part.delete();
-      throw HttpException('${f.name} did not check out', uri: Uri.parse(f.url));
-    }
-    await part.rename(out.path);
-    return true;
-  }
 }
-
-Future<String> _sha256(String path) async => (await sha256.bind(File(path).openRead()).first).toString();

@@ -6,3 +6,8 @@
 # LiteRT (Ai.kt) calls into its Java classes from native code.
 -keep class org.tensorflow.lite.** { *; }
 -keep class com.google.ai.edge.litert.** { *; }
+
+# LiteRT-LM (Talk.kt) does the same: its native library reads SamplerConfig, ThinkingConfig and
+# the rest by name. Without this, starting a talk crashed in release builds only
+# ("NoSuchMethodError: SamplerConfig.getTopK").
+-keep class com.google.ai.edge.litertlm.** { *; }
