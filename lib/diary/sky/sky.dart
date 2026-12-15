@@ -48,7 +48,16 @@ class SkyController extends ChangeNotifier {
 /// moments plays. Every star is one sprite from a tiny atlas made once, so
 /// the whole sky is one atlas draw plus a few gradients.
 class Sky extends StatefulWidget {
-  const Sky({super.key, required this.controller, this.mood = SkyMood.night, this.glints = true, this.parallax = 1, this.brightness = 1, this.density = 1});
+  const Sky({
+    super.key,
+    required this.controller,
+    this.mood = SkyMood.night,
+    this.glints = true,
+    this.parallax = 1,
+    this.brightness = 1,
+    this.density = 1,
+    this.hold = false,
+  });
 
   final SkyController controller;
   final SkyMood mood;
@@ -65,6 +74,12 @@ class Sky extends StatefulWidget {
   /// How many stars there are (1 = as designed).
   final double density;
 
+  /// Hold still: no glints or wishes, and the stars stay put while
+  /// [controller] moves, so the sky draws nothing new. Let go, they drift
+  /// back to where they belong. For while something else needs the GPU
+  /// (the AI writing on this phone).
+  final bool hold;
+
   /// The page colour under the sky, by mood.
   static Color base(SkyMood mood) => mood == SkyMood.night ? Tone.page : _Day.paper;
 
@@ -75,7 +90,6 @@ class Sky extends StatefulWidget {
 class _SkyState extends State<Sky> with SingleTickerProviderStateMixin {
   late final Ticker _ticker;
   final _poke = _Poke();
-  late Listenable _repaint;
   final _rng = math.Random();
   Timer? _next;
   Duration _last = Duration.zero;
@@ -86,11 +100,18 @@ class _SkyState extends State<Sky> with SingleTickerProviderStateMixin {
   final _moments = <_Moment>[];
   Size _size = Size.zero;
 
+  /// Where the sky is drawn from: the controller's [SkyController.at],
+  /// except while held, and while it drifts back after.
+  late Offset _shown;
+  Offset? _glideFrom;
+  var _glide = 0.0;
+
   @override
   void initState() {
     super.initState();
     widget.controller._view = this;
-    _repaint = Listenable.merge([widget.controller, _poke]);
+    widget.controller.addListener(_moved);
+    _shown = widget.controller.at;
     _fields = _makeFields(widget.density);
     _ticker = createTicker(_tick);
     _schedule();
@@ -112,17 +133,50 @@ class _SkyState extends State<Sky> with SingleTickerProviderStateMixin {
     super.didUpdateWidget(old);
     if (old.controller != widget.controller) {
       if (old.controller._view == this) old.controller._view = null;
+      old.controller.removeListener(_moved);
       widget.controller._view = this;
-      _repaint = Listenable.merge([widget.controller, _poke]);
+      widget.controller.addListener(_moved);
+      _moved();
     }
     if (old.density != widget.density) _fields = _makeFields(widget.density);
     if (old.mood != widget.mood) _moments.clear();
     if (old.glints != widget.glints) _schedule();
+    if (old.hold != widget.hold) widget.hold ? _holdStill() : _letGo();
+  }
+
+  /// The view moved: follow it, unless held or drifting back (the drift
+  /// heads for wherever the view is now).
+  void _moved() {
+    if (widget.hold || _glideFrom != null || _shown == widget.controller.at) return;
+    _shown = widget.controller.at;
+    _poke.poke();
+  }
+
+  void _holdStill() {
+    // A glint or wish mid-way goes; the sky is drawn once more without it.
+    final playing = _moments.isNotEmpty;
+    _glideFrom = null;
+    _moments.clear();
+    _ticker.stop();
+    if (playing) _poke.poke();
+  }
+
+  void _letGo() {
+    if (_shown == widget.controller.at) return;
+    if (_still) {
+      _shown = widget.controller.at;
+      _poke.poke();
+      return;
+    }
+    _glideFrom = _shown;
+    _glide = 0;
+    _run();
   }
 
   @override
   void dispose() {
     if (widget.controller._view == this) widget.controller._view = null;
+    widget.controller.removeListener(_moved);
     _next?.cancel();
     _ticker.dispose();
     _poke.dispose();
@@ -138,13 +192,13 @@ class _SkyState extends State<Sky> with SingleTickerProviderStateMixin {
     if (!widget.glints) return;
     _next = Timer(Duration(milliseconds: 14000 + _rng.nextInt(18000)), () {
       if (!mounted) return;
-      if (TickerMode.valuesOf(context).enabled && !_still) _glint();
+      if (TickerMode.valuesOf(context).enabled && !_still && !widget.hold) _glint();
       _schedule();
     });
   }
 
   void _glint() {
-    if (_size.isEmpty) return;
+    if (_size.isEmpty || widget.hold) return;
     final f = _visible();
     if (f.isEmpty) return;
     final (field, star) = f[_rng.nextInt(f.length)];
@@ -152,17 +206,20 @@ class _SkyState extends State<Sky> with SingleTickerProviderStateMixin {
   }
 
   bool _wish() {
-    if (_size.isEmpty || _still || !TickerMode.valuesOf(context).enabled) return false;
+    if (_size.isEmpty || _still || widget.hold || !TickerMode.valuesOf(context).enabled) return false;
     _start(widget.mood == SkyMood.night ? _Meteor.random(_rng, _size) : _Seed.random(_rng, _size));
     return true;
   }
 
   void _start(_Moment m) {
     _moments.add(m);
-    if (!_ticker.isActive) {
-      _last = Duration.zero;
-      _ticker.start();
-    }
+    _run();
+  }
+
+  void _run() {
+    if (_ticker.isActive) return;
+    _last = Duration.zero;
+    _ticker.start();
   }
 
   void _tick(Duration elapsed) {
@@ -172,7 +229,12 @@ class _SkyState extends State<Sky> with SingleTickerProviderStateMixin {
       m.age += dt;
     }
     _moments.removeWhere((m) => m.age >= m.life);
-    if (_moments.isEmpty) _ticker.stop();
+    if (_glideFrom case final from?) {
+      _glide = math.min(1, _glide + dt / .9);
+      _shown = Offset.lerp(from, widget.controller.at, Curves.easeInOutCubic.transform(_glide))!;
+      if (_glide >= 1) _glideFrom = null;
+    }
+    if (_moments.isEmpty && _glideFrom == null) _ticker.stop();
     _poke.poke();
   }
 
@@ -183,7 +245,7 @@ class _SkyState extends State<Sky> with SingleTickerProviderStateMixin {
     for (var fi = 1; fi < _fields.length; fi++) {
       final f = _fields[fi];
       for (var si = 0; si < f.stars.length; si++) {
-        if (r.contains(_where(f, f.stars[si], widget.controller.at, widget.parallax, _size))) out.add((fi, si));
+        if (r.contains(_where(f, f.stars[si], _shown, widget.parallax, _size))) out.add((fi, si));
       }
     }
     return out;
@@ -191,7 +253,7 @@ class _SkyState extends State<Sky> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) => RepaintBoundary(
-    child: CustomPaint(painter: _SkyPainter(this, widget, _repaint), size: Size.infinite, isComplex: true),
+    child: CustomPaint(painter: _SkyPainter(this, widget, _poke), size: Size.infinite, isComplex: true),
   );
 }
 
@@ -403,7 +465,7 @@ class _SkyPainter extends CustomPainter {
     s._size = size;
     final atlas = s._atlas;
     if (atlas == null || size.isEmpty) return;
-    final w = s.widget, at = w.controller.at, night = w.mood == SkyMood.night;
+    final w = s.widget, at = s._shown, night = w.mood == SkyMood.night;
     final full = Offset.zero & size;
 
     if (night) {
@@ -526,12 +588,7 @@ class _SkyPainter extends CustomPainter {
     for (final (x0, bw, a) in beams) {
       final x = x0 * size.width * 1.4 + slide;
       final p = Paint()
-        ..shader = ui.Gradient.linear(
-          Offset(x, 0),
-          Offset(x + bw, 0),
-          [const Color(0x00FFFFFF), Color.fromRGBO(255, 253, 246, a), const Color(0x00FFFFFF)],
-          [0, .5, 1],
-        );
+        ..shader = ui.Gradient.linear(Offset(x, 0), Offset(x + bw, 0), [const Color(0x00FFFFFF), Color.fromRGBO(255, 253, 246, a), const Color(0x00FFFFFF)], [0, .5, 1]);
       canvas.drawRect(Rect.fromLTWH(x, -diag * .25, bw, diag), p);
     }
     canvas.restore();
@@ -547,15 +604,10 @@ class _SkyPainter extends CustomPainter {
       ..lineTo(head.dx + n.dx * width / 2, head.dy + n.dy * width / 2)
       ..lineTo(head.dx - n.dx * width / 2, head.dy - n.dy * width / 2)
       ..close();
-    Paint along(double peak) =>
-        Paint()..shader = ui.Gradient.linear(tail, head, [_Night.meteor.withValues(alpha: 0), _Night.meteor.withValues(alpha: peak * a)]);
+    Paint along(double peak) => Paint()..shader = ui.Gradient.linear(tail, head, [_Night.meteor.withValues(alpha: 0), _Night.meteor.withValues(alpha: peak * a)]);
     canvas.drawPath(wedge(3), along(.06));
     canvas.drawPath(wedge(1), along(.5));
-    canvas.drawCircle(
-      head,
-      2.6,
-      Paint()..shader = ui.Gradient.radial(head, 2.6, [_Night.meteor.withValues(alpha: .5 * a), _Night.meteor.withValues(alpha: 0)], [0, 1]),
-    );
+    canvas.drawCircle(head, 2.6, Paint()..shader = ui.Gradient.radial(head, 2.6, [_Night.meteor.withValues(alpha: .5 * a), _Night.meteor.withValues(alpha: 0)], [0, 1]));
   }
 
   void _seed(Canvas canvas, _Seed m) {
@@ -588,5 +640,12 @@ class _SkyPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_SkyPainter old) => old.s != s || old.config != config;
+  // By what's drawn, not the widget: the page around it builds again on
+  // every key you press.
+  bool shouldRepaint(_SkyPainter old) =>
+      old.s != s ||
+      old.config.mood != config.mood ||
+      old.config.brightness != config.brightness ||
+      old.config.parallax != config.parallax ||
+      old.config.density != config.density;
 }

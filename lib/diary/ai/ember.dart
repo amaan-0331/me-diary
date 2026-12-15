@@ -201,9 +201,12 @@ class _EmberPainter extends CustomPainter {
 
 /// The ember's colours as a still dot: beside each reply.
 class EmberDot extends StatelessWidget {
-  const EmberDot({super.key, this.size = 10});
+  const EmberDot({super.key, this.size = 10, this.glow = true});
 
   final double size;
+
+  /// Its soft halo: a blur, left off while the AI is busy on the GPU.
+  final bool glow;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -212,13 +215,15 @@ class EmberDot extends StatelessWidget {
     decoration: BoxDecoration(
       shape: BoxShape.circle,
       gradient: const SweepGradient(colors: [Tone.amber, emberRose, emberViolet, Tone.amber]),
-      boxShadow: [BoxShadow(color: Tone.amber.withValues(alpha: .35), blurRadius: size)],
+      boxShadow: glow ? [BoxShadow(color: Tone.amber.withValues(alpha: .35), blurRadius: size)] : null,
     ),
   );
 }
 
-/// Text that inks in as it grows: each new piece appears glowing amber and
-/// cools to the page's cream over a moment, as if just written.
+/// Text that inks in as it grows: each new piece appears amber and cools to
+/// the page's cream over a moment, as if just written. Colour only, no
+/// glow: it's written while the AI works on the GPU, and a blurred shadow
+/// on each new word made the screen late to draw.
 class InkText extends StatefulWidget {
   const InkText(this.text, {super.key, required this.style, this.live = false});
 
@@ -234,10 +239,6 @@ class InkText extends StatefulWidget {
 
 class _InkTextState extends State<InkText> with SingleTickerProviderStateMixin {
   static const _fade = Duration(milliseconds: 650);
-
-  /// Only the newest pieces glow: a blurred shadow on every fading word
-  /// costs too much on small phones, and the glow's mostly gone by then.
-  static const _glow = Duration(milliseconds: 260);
 
   /// Everything before this has cooled: drawn as plain text, in one run.
   var _settled = 0;
@@ -298,21 +299,10 @@ class _InkTextState extends State<InkText> with SingleTickerProviderStateMixin {
       final age = _now - at;
       final e = Curves.easeOutCubic.transform((age.inMicroseconds / _fade.inMicroseconds).clamp(0.0, 1.0));
       final warm = Color.lerp(Tone.amber, base, e)!.withValues(alpha: (e / .35).clamp(0.0, 1.0) * base.a);
-      final g = 1 - (age.inMicroseconds / _glow.inMicroseconds).clamp(0.0, 1.0);
       spans.add(
         TextSpan(
           text: text.substring(from, end),
-          style: TextStyle(
-            color: warm,
-            shadows: g > 0
-                ? [
-                    Shadow(
-                      color: Tone.amber.withValues(alpha: .5 * g),
-                      blurRadius: 10 * g,
-                    ),
-                  ]
-                : null,
-          ),
+          style: TextStyle(color: warm),
         ),
       );
       from = end;

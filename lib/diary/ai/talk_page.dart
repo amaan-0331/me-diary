@@ -67,6 +67,9 @@ class _TalkPageState extends State<TalkPage> {
   var _dragged = false;
   Timer? _following;
 
+  /// The list, kept as it is when the fade over it comes and goes.
+  final _list = GlobalKey();
+
   @override
   void initState() {
     super.initState();
@@ -178,76 +181,101 @@ class _TalkPageState extends State<TalkPage> {
   @override
   Widget build(BuildContext context) {
     final c = _c;
-    final busy = c?.phase == TalkPhase.replying || c?.phase == TalkPhase.waking;
+    final busy = c != null && (c.phase == TalkPhase.replying || c.phase == TalkPhase.waking || c.live != null);
     final lines = c?.talk.lines ?? const <TalkLine>[];
+    final list = lines.isEmpty || c == null
+        ? null
+        : NotificationListener<ScrollNotification>(
+            key: _list,
+            onNotification: _scrolled,
+            child: ListView.builder(
+              controller: _scroll,
+              padding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
+              itemCount: lines.length,
+              itemBuilder: (context, i) =>
+                  _Line(key: ObjectKey(lines[i]), line: lines[i], before: i > 0 ? lines[i - 1] : null, written: identical(lines[i], c.live) ? c.written : null),
+            ),
+          );
     return Scaffold(
       backgroundColor: Tone.page,
       resizeToAvoidBottomInset: true,
-      body: Stack(
-        children: [
-          Positioned.fill(child: Sky(controller: _sky, density: .8, brightness: .9)),
-          // The light the ember throws on the sky: brighter while it talks.
-          Positioned(
-            top: -120,
-            left: -80,
-            right: -80,
-            height: 460,
-            child: IgnorePointer(
-              child: AnimatedOpacity(
-                duration: const Duration(milliseconds: 900),
-                curve: Curves.easeInOut,
-                opacity: c?.phase == TalkPhase.replying ? 1 : .45,
-                child: const DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: RadialGradient(colors: [Color(0x26F0B46A), Color(0x14E88A9A), Color(0x0A9D8DF1), Color(0x00121319)], stops: [0, .35, .6, 1]),
+      body: _Busy(
+        busy: busy,
+        child: Stack(
+          children: [
+            // Held still while the AI loads or writes: on this phone it shares
+            // the GPU with the screen, so the page draws as little as it can.
+            Positioned.fill(
+              child: Sky(controller: _sky, density: .8, brightness: .9, hold: busy),
+            ),
+            // The light the ember throws on the sky: brighter while it talks.
+            Positioned(
+              top: -120,
+              left: -80,
+              right: -80,
+              height: 460,
+              child: IgnorePointer(
+                child: AnimatedOpacity(
+                  duration: const Duration(milliseconds: 900),
+                  curve: Curves.easeInOut,
+                  opacity: c?.phase == TalkPhase.replying ? 1 : .45,
+                  child: const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: RadialGradient(colors: [Color(0x26F0B46A), Color(0x14E88A9A), Color(0x0A9D8DF1), Color(0x00121319)], stops: [0, .35, .6, 1]),
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-          SafeArea(
-            child: Column(
-              children: [
-                _Header(onBack: () => Navigator.maybePop(context), onTalks: _showTalks, onNew: lines.isEmpty ? null : () => _begin(fresh: true), busy: busy),
-                Expanded(
-                  child: c == null
-                      ? const SizedBox()
-                      : lines.isEmpty
-                      ? _Empty(c: c, onSay: _send)
-                      : ShaderMask(
-                          // Lines fade as they go under the header.
-                          shaderCallback: (r) => const LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [Color(0x00000000), Color(0xFF000000)],
-                            stops: [0, .06],
-                          ).createShader(r),
-                          blendMode: BlendMode.dstIn,
-                          child: NotificationListener<ScrollNotification>(
-                            onNotification: _scrolled,
-                            child: ListView.builder(
-                              controller: _scroll,
-                              padding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
-                              itemCount: lines.length,
-                              itemBuilder: (context, i) => _Line(
-                                key: ObjectKey(lines[i]),
-                                line: lines[i],
-                                before: i > 0 ? lines[i - 1] : null,
-                                written: identical(lines[i], c.live) ? c.written : null,
-                              ),
-                            ),
+            SafeArea(
+              child: Column(
+                children: [
+                  _Header(onBack: () => Navigator.maybePop(context), onTalks: _showTalks, onNew: lines.isEmpty ? null : () => _begin(fresh: true), busy: busy),
+                  Expanded(
+                    child: c == null
+                        ? const SizedBox()
+                        : list == null
+                        ? _Empty(c: c, onSay: _send)
+                        // While it's busy the lines are simply cut at the top: the
+                        // fade is a mask over the whole list, drawn again every frame.
+                        : busy
+                        ? list
+                        : ShaderMask(
+                            // Lines fade as they go under the header.
+                            shaderCallback: (r) => const LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Color(0x00000000), Color(0xFF000000)],
+                              stops: [0, .06],
+                            ).createShader(r),
+                            blendMode: BlendMode.dstIn,
+                            child: list,
                           ),
-                        ),
-                ),
-                if (c != null && c.phase != TalkPhase.noModel)
-                  _Composer(controller: _input, focus: _focus, replying: c.phase == TalkPhase.replying || c.live != null, onSend: _send, onStop: c.stop),
-              ],
+                  ),
+                  if (c != null && c.phase != TalkPhase.noModel)
+                    _Composer(controller: _input, focus: _focus, replying: c.phase == TalkPhase.replying || c.live != null, onSend: _send, onStop: c.stop),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
+}
+
+/// The AI is loading or writing. On the phone it shares the GPU with the
+/// screen, so until it's done the page drops what costs that most: blurred
+/// glows, a turning ember, a moving sky. Everything comes back after.
+class _Busy extends InheritedWidget {
+  const _Busy({required this.busy, required super.child});
+
+  final bool busy;
+
+  static bool of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_Busy>()?.busy ?? false;
+
+  @override
+  bool updateShouldNotify(_Busy old) => old.busy != busy;
 }
 
 class _Header extends StatelessWidget {
@@ -273,10 +301,9 @@ class _Header extends StatelessWidget {
                   SizedBox(
                     width: 18,
                     height: 18,
-                    // Still unless it's working: the header is always in view.
-                    child: Center(
-                      child: Ember(size: 18, energy: busy ? 1 : 0, animate: busy),
-                    ),
+                    // Always still: it's always in view, and while it's working it
+                    // only brightens (turning then costs the AI's GPU time).
+                    child: Center(child: Ember(size: 18, energy: busy ? 1 : 0, animate: false)),
                   ),
                   const SizedBox(width: 6),
                   Text('Talk it through', style: Txt.sans(15, weight: FontWeight.w600)),
@@ -325,7 +352,13 @@ class _Empty extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Ember(size: 120, energy: phase == TalkPhase.waking ? .6 : 0, dim: phase == TalkPhase.noModel || phase == TalkPhase.failed),
+              Ember(
+                size: 120,
+                energy: phase == TalkPhase.waking ? .6 : 0,
+                dim: phase == TalkPhase.noModel || phase == TalkPhase.failed,
+                // Still while the model loads: it needs the GPU.
+                animate: !_Busy.of(context),
+              ),
               const SizedBox(height: 28),
               Text(
                 switch (phase) {
@@ -550,7 +583,12 @@ class _Reply extends StatelessWidget {
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SizedBox(width: 22, height: 27, child: Center(child: live ? const Ember(size: 22, energy: 1) : const EmberDot(size: 8))),
+            SizedBox(
+              width: 22,
+              height: 27,
+              // Lit but still while it writes: the words are what move.
+              child: Center(child: live ? const Ember(size: 22, energy: 1, animate: false) : EmberDot(size: 8, glow: !_Busy.of(context))),
+            ),
             const SizedBox(width: 10),
             Expanded(
               child: w == null
@@ -628,7 +666,7 @@ class _CrisisCard extends StatelessWidget {
         color: Tone.warm,
         borderRadius: BorderRadius.circular(24),
         border: Border.all(color: Tone.warmEdge),
-        boxShadow: [BoxShadow(color: Tone.amber.withValues(alpha: .08), blurRadius: 40)],
+        boxShadow: _Busy.of(context) ? null : [BoxShadow(color: Tone.amber.withValues(alpha: .08), blurRadius: 40)],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -700,7 +738,7 @@ class _NudgeCardState extends State<_NudgeCard> {
           color: Tone.card.withValues(alpha: .9),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: Tone.edge),
-          boxShadow: [BoxShadow(color: p.color.withValues(alpha: .10), blurRadius: 30)],
+          boxShadow: _Busy.of(context) ? null : [BoxShadow(color: p.color.withValues(alpha: .10), blurRadius: 30)],
         ),
         child: IntrinsicHeight(
           child: Row(
@@ -794,6 +832,7 @@ class _Composer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final empty = controller.text.trim().isEmpty;
+    final busy = _Busy.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
       child: ListenableBuilder(
@@ -804,7 +843,8 @@ class _Composer extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(28),
             gradient: focus.hasFocus ? const LinearGradient(colors: [Tone.amber, emberRose, emberViolet]) : const LinearGradient(colors: [Tone.edge, Tone.edge]),
-            boxShadow: focus.hasFocus ? [BoxShadow(color: emberRose.withValues(alpha: .12), blurRadius: 24)] : null,
+            // The glow waits while the AI is busy; the lit edge stays.
+            boxShadow: focus.hasFocus && !busy ? [BoxShadow(color: emberRose.withValues(alpha: .12), blurRadius: 24)] : null,
           ),
           // Over the sky alone (the talk scrolls above it, not under), so a
           // near-solid fill looks the same as frosted glass, without blurring
@@ -875,7 +915,7 @@ class _SendButton extends StatelessWidget {
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           color: on ? Tone.amber : Tone.raised,
-          boxShadow: on ? [BoxShadow(color: Tone.amber.withValues(alpha: .35), blurRadius: 16)] : null,
+          boxShadow: on && !_Busy.of(context) ? [BoxShadow(color: Tone.amber.withValues(alpha: .35), blurRadius: 16)] : null,
         ),
         child: Material(
           type: MaterialType.transparency,

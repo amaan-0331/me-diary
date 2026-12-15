@@ -1,6 +1,7 @@
 // Talk it through on screen: the talk, its cards, the model list and the
 // ways in, with a stand-in model. With SHOTS=<dir> set, each is saved as a PNG:
 //   SHOTS=/tmp/shots flutter test test/diary/ai/talk_screens_test.dart
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -18,6 +19,7 @@ import 'package:me_diary/diary/ai/talk_page.dart';
 import 'package:me_diary/diary/ai/talks.dart';
 import 'package:me_diary/diary/diary_shell.dart';
 import 'package:me_diary/diary/entry_page.dart';
+import 'package:me_diary/diary/sky/sky.dart';
 import 'package:me_diary/diary/store.dart';
 import 'package:me_diary/diary/theme.dart';
 
@@ -51,6 +53,19 @@ Future<void> _shot(WidgetTester t, String name) async {
     Directory(_shots!).createSync(recursive: true);
     File('$_shots/$name.png').writeAsBytesSync(png!.buffer.asUint8List());
   });
+}
+
+/// Writes a word, then waits until let go: to see the page mid-reply.
+class _Slow extends FakeBackend {
+  final gate = Completer<void>();
+
+  @override
+  Stream<String> send(String text, {void Function(ReplyStats stats)? onStats}) async* {
+    sent.add(text);
+    yield 'Mm, ';
+    await gate.future;
+    yield 'tell me more.';
+  }
 }
 
 const _a55 = Device(ram: 7400000000, free: 41000000000, country: 'AE', name: 'samsung SM-A556E');
@@ -157,6 +172,36 @@ void main() {
     await say(t, 'work again. my manager blamed me for the release');
     await t.pump(const Duration(seconds: 1));
     await _shot(t, 'talk-3-replies');
+  });
+
+  testWidgets('while it writes, the page holds still and drops its glows; after, all comes back', (t) async {
+    await app(t);
+    final model = _Slow();
+    await open(t, TalkPage(fresh: true, backend: model));
+    expect(t.widget<Sky>(find.byType(Sky)).hold, isFalse);
+    List<BoxShadow> glows() => [
+      for (final c in t.widgetList<AnimatedContainer>(find.byType(AnimatedContainer))) ...?(c.decoration as BoxDecoration?)?.boxShadow,
+      for (final d in t.widgetList<EmberDot>(find.byType(EmberDot)))
+        if (d.glow) const BoxShadow(),
+    ];
+
+    await say(t, 'hi');
+    expect(find.textContaining('Mm,', findRichText: true), findsOneWidget);
+    expect(t.widget<Sky>(find.byType(Sky)).hold, isTrue);
+    expect(t.widgetList<Ember>(find.byType(Ember)).where((e) => e.animate), isEmpty);
+    expect(find.byType(ShaderMask), findsNothing);
+    expect(glows(), isEmpty);
+
+    model.gate.complete();
+    for (var i = 0; i < 30; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+      await t.pump(const Duration(milliseconds: 60));
+    }
+    await t.pump(const Duration(seconds: 1));
+    expect(find.textContaining('tell me more', findRichText: true), findsOneWidget);
+    expect(t.widget<Sky>(find.byType(Sky)).hold, isFalse);
+    expect(find.byType(ShaderMask), findsOneWidget);
+    expect(glows(), isNotEmpty);
   });
 
   testWidgets('speed details, when turned on: where it ran and how fast, under each reply', (t) async {
