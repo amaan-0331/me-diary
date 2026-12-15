@@ -3,6 +3,8 @@ import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../update/update_flow.dart';
+import 'ai/ai.dart';
+import 'ai/ai_setup.dart';
 import 'backup.dart';
 import 'model.dart';
 import 'sheets.dart';
@@ -203,6 +205,16 @@ class _SettingsPageState extends State<SettingsPage> {
         _say('Restored ${_n(plan.entries, 'entry', 'entries')}');
       });
 
+  Future<void> _removeAi() async {
+    final ok = await confirm(
+      context,
+      title: 'Remove the download?',
+      body: 'Feeling suggestions turn off and ${downloadSize()} is freed. You can download it again anytime.',
+      action: 'Remove',
+    );
+    if (ok) await Ai.instance.remove();
+  }
+
   Future<void> _birthday() async {
     final store = DiaryScope.read(context);
     final you = store.you;
@@ -305,6 +317,10 @@ class _SettingsPageState extends State<SettingsPage> {
                     onTap: _birthday,
                   ),
                   const SizedBox(height: 24),
+                  Text('AI ON THIS PHONE', style: Txt.caps(color: Tone.faint, size: 12)),
+                  const SizedBox(height: 8),
+                  ListenableBuilder(listenable: Ai.instance, builder: (context, _) => _AiCard(onRemove: _removeAi)),
+                  const SizedBox(height: 24),
                   Text('YOUR DIARY', style: Txt.caps(color: Tone.faint, size: 12)),
                   const SizedBox(height: 8),
                   Text(
@@ -317,6 +333,78 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// AI on this phone: feeling suggestions (on, off, how the download's
+/// going) and what's coming.
+class _AiCard extends StatelessWidget {
+  const _AiCard({required this.onRemove});
+
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final ai = Ai.instance;
+    final on = ai.on == true;
+    final state = ai.state;
+    final value = !on
+        ? (state == ModelState.unsupported ? 'This phone can’t run it' : 'Off')
+        : switch (state) {
+            ModelState.ready => 'On · uses ${downloadSize()}',
+            ModelState.downloading => 'Downloading · ${(ai.progress * 100).floor()}%',
+            ModelState.preparing => 'Getting ready',
+            ModelState.failed => 'The download stopped · Try again',
+            ModelState.unsupported => 'This phone can’t run it',
+            ModelState.none => 'Not downloaded · Download',
+          };
+    // The first time, it's turned on the way the banner does: what it is first.
+    void toggle(bool v) => ai.on == null && v ? Navigator.push(context, AiSetup.route()) : ai.setOn(v);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
+      decoration: BoxDecoration(color: Tone.card, borderRadius: BorderRadius.circular(18)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _Setting(
+            title: 'Feeling suggestions',
+            value: value,
+            trailing: Switch(value: on, activeTrackColor: Tone.amber, onChanged: state == ModelState.unsupported ? null : toggle),
+            onTap: state == ModelState.unsupported
+                ? null
+                : on && (state == ModelState.failed || state == ModelState.none)
+                    ? ai.download
+                    : () => toggle(!on),
+          ),
+          if (on && state == ModelState.downloading)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10, right: 4),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(3),
+                child: LinearProgressIndicator(value: ai.progress, minHeight: 4, color: Tone.amber, backgroundColor: Tone.edge),
+              ),
+            ),
+          _Setting(
+            title: 'Talk it through',
+            value: 'Chat about your day, on your phone',
+            trailing: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(color: Tone.raised, borderRadius: BorderRadius.circular(10)),
+              child: Text('Soon', style: Txt.sans(12, color: Tone.sub, weight: FontWeight.w500)),
+            ),
+          ),
+          if (ai.downloaded && state != ModelState.downloading)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(0, 44)),
+                onPressed: onRemove,
+                child: Text('Remove the download (${downloadSize()})', style: Txt.sans(14, color: Tone.sub, weight: FontWeight.w500)),
+              ),
+            ),
+        ],
       ),
     );
   }

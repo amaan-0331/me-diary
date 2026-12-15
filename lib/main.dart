@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'diary/ai/ai.dart';
 import 'diary/diary_shell.dart';
 import 'diary/quick_note.dart';
 import 'diary/store.dart';
@@ -8,6 +9,7 @@ import 'update/update_flow.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  Ai.init();
   runApp(const DiaryScope(child: MeApp(checkUpdates: true)));
 }
 
@@ -16,6 +18,8 @@ void main() {
 @pragma('vm:entry-point')
 void quickNote() {
   WidgetsFlutterBinding.ensureInitialized();
+  // Feeling suggestions, if they're on; only the app downloads.
+  Ai.init(download: false);
   runApp(const QuickNoteApp());
 }
 

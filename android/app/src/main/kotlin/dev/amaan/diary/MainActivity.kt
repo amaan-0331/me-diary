@@ -25,6 +25,7 @@ class MainActivity : FlutterActivity() {
         QuickNoteActivity.mainDiary = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "me/diary")
         here.attach(flutterEngine.dartExecutor.binaryMessenger)
         handoff.attach(flutterEngine.dartExecutor.binaryMessenger)
+        Ai.attach(flutterEngine.dartExecutor.binaryMessenger)
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "me/backup")
         backup = channel
         DriveBackup.listener = { channel.invokeMethod("changed", null) }

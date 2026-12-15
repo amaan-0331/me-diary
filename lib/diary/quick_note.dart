@@ -80,7 +80,7 @@ class _QuickNotePageState extends State<QuickNotePage> with SingleTickerProvider
   bool _closing = false;
   bool _focusedOnce = false;
   final _hints = Suggestions();
-  Timer? _suggestSoon;
+  Timer? _suggestSoon, _feelSoon;
 
   @override
   void initState() {
@@ -94,6 +94,10 @@ class _QuickNotePageState extends State<QuickNotePage> with SingleTickerProvider
       _suggestSoon?.cancel();
       _suggestSoon = Timer(const Duration(milliseconds: 300), () {
         if (mounted && !_closing) setState(() => _hints.read(_store, _e.text));
+      });
+      _feelSoon?.cancel();
+      _feelSoon = Timer(const Duration(milliseconds: 800), () async {
+        if (await _hints.feel(_e.text) && mounted && !_closing) setState(() {});
       });
     });
     _known; // Everyone there before this note, so the ones added for it stand out.
@@ -135,6 +139,7 @@ class _QuickNotePageState extends State<QuickNotePage> with SingleTickerProvider
   void dispose() {
     _channel.setMethodCallHandler(null);
     _suggestSoon?.cancel();
+    _feelSoon?.cancel();
     _life.dispose();
     _show.dispose();
     _text.dispose();
@@ -218,6 +223,7 @@ class _QuickNotePageState extends State<QuickNotePage> with SingleTickerProvider
   Future<void> _pickFeeling() => _then(() async {
     final m = await pickFeeling(context, _e.feeling);
     if (m == null || !mounted) return;
+    _hints.feelingChanged(_e.feeling, m.$1);
     setState(() => _e.feeling = m.$1);
   });
 
@@ -350,7 +356,10 @@ class _QuickNotePageState extends State<QuickNotePage> with SingleTickerProvider
                                             lead: FeelingBadge.of(_e.feeling!, size: 14),
                                             label: _e.feeling!.label,
                                             onTap: _pickFeeling,
-                                            onRemove: () => setState(() => _e.feeling = null),
+                                            onRemove: () {
+                                              _hints.feelingChanged(_e.feeling, null);
+                                              setState(() => _e.feeling = null);
+                                            },
                                           ),
                                         if (_e.place != null)
                                           InfoChip(
@@ -380,6 +389,8 @@ class _QuickNotePageState extends State<QuickNotePage> with SingleTickerProvider
                                   child: SuggestionRow(
                                     date: _hints.date(_e),
                                     people: _hints.people(_store, _e),
+                                    feelings: _hints.feelings(_e),
+                                    onFeeling: (w) => setState(() => _e.feeling = Suggestions.withWord(_e.feeling, w)),
                                     onDate: _setDate,
                                     onPerson: (p) => setState(() => _e.people.add(p.id)),
                                     onNotNow: () => setState(() => _hints.notNow(_store, _e)),

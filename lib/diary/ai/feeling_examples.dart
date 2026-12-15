@@ -1,0 +1,75 @@
+/// What each feeling word sounds like in a diary, for the feelings model to
+/// compare an entry with: a few lines each, the way people write them. An
+/// entry is nearest the word whose lines it reads most like.
+///
+/// Changing these changes the suggestions: check them with tool/ai/evaluate.py
+/// (and its diary sentences) first. The model works them out again, once, after
+/// any change.
+const feelingExamples = <String, List<String>>{
+  'Excited': ['I can\'t wait, I\'m so excited', 'Buzzing with excitement about what\'s coming', 'So hyped, my heart is racing in a good way'],
+  'Amazed': ['I can\'t believe it actually happened, wow', 'Completely amazed, still in awe', 'That blew my mind'],
+  'Joyful': ['Such a happy day, I couldn\'t stop smiling', 'Pure joy, everything felt bright', 'Laughed so much today, I\'m really happy'],
+  'Inspired': ['Feeling inspired, full of ideas', 'That gave me so much inspiration to create', 'Moved to start something new'],
+  'Proud': ['I\'m proud of myself for doing it', 'So proud of what I achieved', 'Finally did it and I feel proud'],
+  'Motivated': ['Motivated to get things done', 'Ready to work hard and push forward', 'Feeling driven and determined today'],
+  'Playful': ['Silly and playful, we joked around all day', 'Being goofy and having fun', 'We teased each other and played games'],
+  'In love': ['I\'m so in love with them', 'Butterflies every time I see her', 'Falling for him more every day'],
+  'Hopeful': ['Hopeful that things will get better', 'Things are finally looking up', 'I have a good feeling about what\'s next'],
+  'Curious': ['Curious to find out more', 'I keep wondering how it works', 'Intrigued and want to learn about it'],
+  'Loved': ['I felt so loved and cared for', 'They made me feel special and wanted', 'Surrounded by people who love me'],
+  'Grateful': ['So grateful for my family', 'Thankful for everything I have', 'Thank you, it meant so much to me'],
+  'Content': ['Content, everything is fine as it is', 'A simple, good day, nothing missing', 'Satisfied and at ease with life'],
+  'Relieved': ['What a relief, it\'s finally over', 'I can breathe again now that it\'s done', 'The weight is off my shoulders'],
+  'Tender': ['A soft, tender moment holding the baby', 'Gentle and tender with each other', 'My heart felt warm and soft watching them'],
+  'Calm': ['Calm and quiet, nothing to rush', 'A slow, calm evening', 'My mind was still and relaxed'],
+  'Cosy': ['Cosy under a blanket with tea while it rains', 'Warm and snug at home', 'A cosy night in'],
+  'Safe': ['I felt safe and protected', 'Home with them feels safe', 'Secure, nothing to worry about'],
+  'Peaceful': ['Peaceful morning, birds and silence', 'Everything felt peaceful and still', 'At peace with myself'],
+  'Nostalgic': ['Looking at old photos made me nostalgic', 'Remembering how things used to be', 'Missing the old days'],
+  'Overwhelmed': ['Too much to do, I\'m overwhelmed', 'Everything at once, I can\'t keep up', 'Drowning in work and responsibilities'],
+  'Angry': ['I\'m so angry, I could scream', 'Furious at what they did', 'Lost my temper and shouted'],
+  'Anxious': ['Anxious and can\'t stop worrying', 'My chest is tight, worried about everything', 'Couldn\'t sleep, mind racing with worries'],
+  'Nervous': ['Nervous about tomorrow', 'Butterflies in my stomach before the interview', 'So nervous before the exam'],
+  'Stressed': ['Stressed out with deadlines', 'So much pressure at work', 'Stressed and tense all day'],
+  'Frustrated': ['Frustrated, nothing went right', 'Nothing works and no one cares what I say', 'Fed up with it not working'],
+  'Restless': ['Restless, I can\'t sit still', 'Couldn\'t settle, kept pacing around', 'Itching to do something different'],
+  'Irritated': ['Irritated by the little things', 'Annoyed at how loud they were', 'Everyone was getting on my nerves'],
+  'Jealous': ['Jealous of what they have', 'Envious seeing their success', 'It hurt seeing them together, I was jealous'],
+  'Embarrassed': ['So embarrassed, I wanted to disappear', 'That was awkward and embarrassing', 'I made a fool of myself'],
+  'Guilty': ['I feel guilty for how I treated her', 'I was unfair to someone I love and regret it', 'Should have been there, I feel bad'],
+  'Disappointed': ['Disappointed it didn\'t work out', 'I expected more and it fell through', 'Let down by how it went'],
+  'Hurt': ['What they said really hurt me', 'Felt hurt and betrayed', 'It stung that they forgot me'],
+  'Sad': ['So sad today, I cried', 'Heavy heart and tears', 'Grieving and missing someone who\'s gone'],
+  'Down': ['Feeling down and low', 'A bit blue, not myself', 'Low mood all day'],
+  'Homesick': ['Homesick, I miss home and my family', 'Missing my mum\'s cooking and home', 'Wish I was back home'],
+  'Lonely': ['Lonely, nobody to talk to', 'Felt alone even in a crowd', 'Nobody called, I\'m by myself again'],
+  'Bored': ['Bored, nothing to do', 'Same routine, nothing interesting', 'Dull day, just killing time'],
+  'Tired': ['So tired, I need sleep', 'Exhausted after a long day', 'Sleepy and worn out'],
+  'Drained': ['Completely drained, no energy left', 'Burnt out and running on empty', 'Endless chores and work, nothing left in me'],
+  'Empty': ['I feel empty and numb', 'Hollow inside, nothing matters', 'Numb, I don\'t feel anything'],
+};
+
+/// Lines that say what happened but not how it felt. An entry that reads
+/// more like these than like any feeling gets no suggestion.
+const plainExamples = <String>[
+  'Went to the shop and bought bread.',
+  'Had a meeting at ten, then lunch.',
+  'Drove to work and parked.',
+  'Cleaned the kitchen and did laundry.',
+  'The bus was on time.',
+  'Called the bank about my card.',
+  'Watched a film in the evening.',
+  'Cooked rice and dal for dinner.',
+  'Filled the car with petrol.',
+  'Sent the report to my manager.',
+  'Paid the rent and the phone bill.',
+  'Took the kids to the park, then home.',
+  'Went for a walk after dinner.',
+  'Friends came over for tea.',
+  'Visited my parents in the afternoon.',
+  'Worked on the presentation all morning.',
+  'Bought a new kettle.',
+  'Went to the mosque for Friday prayer.',
+  'Had breakfast and checked emails.',
+  'Fixed the leaking tap in the bathroom.',
+];

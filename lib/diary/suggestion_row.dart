@@ -1,6 +1,9 @@
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'ai/feelings.dart';
+import 'feeling.dart';
 import 'model.dart';
 import 'store.dart';
 import 'suggest.dart';
@@ -19,8 +22,11 @@ class Suggestions {
 
   List<String> _mentioned = const [];
   DateHint? _said;
+  List<String> _felt = const [];
+  int _feeling = 0;
 
-  /// Waved away, for as long as the page is open: `p:<id>`, `d:<date>`.
+  /// Waved away, for as long as the page is open: `p:<id>`, `d:<date>`,
+  /// `f:<word>`.
   final _notNow = <String>{};
 
   void read(DiaryStore s, String text) {
@@ -39,8 +45,49 @@ class Suggestions {
     return d;
   }
 
+  /// How [text] reads, when the feelings model is on this phone: true when
+  /// that changes what to offer. Slower than [read], so called less often;
+  /// an older call finishing late is dropped.
+  Future<bool> feel(String text) async {
+    final n = ++_feeling;
+    final model = await Feelings.get();
+    if (model == null) return false;
+    List<String> words;
+    try {
+      words = await model.suggest(text);
+    } catch (e) {
+      debugPrint('Feelings: $e');
+      return false;
+    }
+    if (n != _feeling || listEquals(words, _felt)) return false;
+    _felt = words;
+    return true;
+  }
+
+  /// Feeling words to offer, while there's room for another.
+  List<String> feelings(Entry e) {
+    final has = e.feeling?.words ?? const [];
+    if (has.length >= Feeling.maxWords) return const [];
+    return [
+      for (final w in _felt)
+        if (!has.contains(w) && !_notNow.contains('f:$w')) w,
+    ];
+  }
+
+  /// [f] with [word] added: just that word when there's no feeling yet,
+  /// otherwise one more word on the spot you picked.
+  static Feeling withWord(Feeling? f, String word) =>
+      f == null ? Feeling.word(word) : Feeling(f.x, f.y, [...f.words.where((w) => w != word), word].take(Feeling.maxWords).toList());
+
   /// Taken off the entry: don't offer them again straight away.
   void removed(String personId) => _notNow.add('p:$personId');
+
+  /// The feeling changed by hand: words taken off it aren't offered again.
+  void feelingChanged(Feeling? was, Feeling? now) {
+    for (final w in was?.words ?? const <String>[]) {
+      if (!(now?.words.contains(w) ?? false)) _notNow.add('f:$w');
+    }
+  }
 
   /// The × on the row: everything it shows now.
   void notNow(DiaryStore s, Entry e) {
@@ -48,18 +95,34 @@ class Suggestions {
       _notNow.add('p:${p.id}');
     }
     if (date(e) case final d?) _notNow.add('d:$d');
+    for (final w in feelings(e)) {
+      _notNow.add('f:$w');
+    }
   }
 }
 
 /// What the words suggest, a tap each to add, above a page's buttons.
 /// Nothing at all when there's nothing to suggest.
 class SuggestionRow extends StatelessWidget {
-  const SuggestionRow({super.key, this.date, required this.people, required this.onDate, required this.onPerson, required this.onNotNow});
+  const SuggestionRow({
+    super.key,
+    this.date,
+    required this.people,
+    this.feelings = const [],
+    required this.onDate,
+    required this.onPerson,
+    this.onFeeling,
+    required this.onNotNow,
+  });
 
   final FuzzyDate? date;
   final List<Person> people;
+
+  /// Feeling words, from the feelings model (ai/feelings.dart).
+  final List<String> feelings;
   final ValueChanged<FuzzyDate> onDate;
   final ValueChanged<Person> onPerson;
+  final ValueChanged<String>? onFeeling;
   final VoidCallback onNotNow;
 
   @override
@@ -67,7 +130,7 @@ class SuggestionRow extends StatelessWidget {
     duration: const Duration(milliseconds: 200),
     curve: Curves.easeOutCubic,
     alignment: Alignment.bottomCenter,
-    child: date == null && people.isEmpty ? const SizedBox(width: double.infinity) : _row(),
+    child: date == null && people.isEmpty && feelings.isEmpty ? const SizedBox(width: double.infinity) : _row(),
   );
 
   Widget _row() {
@@ -88,13 +151,16 @@ class SuggestionRow extends StatelessWidget {
                   padding: const EdgeInsets.only(left: 4, right: 24),
                   children: [
                     if (date != null)
-                      _Suggestion(
+                      SuggestionChip(
                         lead: const Icon(FluentIcons.calendar_ltr_20_regular, size: 15),
                         label: relativeDay(date),
                         semantics: 'Set the date to ${relativeDay(date)}',
                         onTap: () => onDate(date),
                       ),
-                    for (final p in people) _Suggestion(lead: Dot(p.color, size: 9), label: p.called, semantics: 'Add ${p.called}', onTap: () => onPerson(p)),
+                    for (final p in people) SuggestionChip(lead: Dot(p.color, size: 9), label: p.called, semantics: 'Add ${p.called}', onTap: () => onPerson(p)),
+                    for (final w in feelings)
+                      if (feelingWords[w] case (final x, final y))
+                        SuggestionChip(lead: FeelingBadge(x, y, size: 14), label: w, semantics: 'Felt $w', onTap: () => onFeeling?.call(w)),
                   ],
                 ),
               ),
@@ -115,9 +181,10 @@ class SuggestionRow extends StatelessWidget {
   }
 }
 
-/// A suggestion: faint, with a + to say it isn't on the entry yet.
-class _Suggestion extends StatelessWidget {
-  const _Suggestion({required this.lead, required this.label, required this.semantics, required this.onTap});
+/// A suggestion: faint, with a + to say it isn't on the entry yet. Also
+/// shown as an example where AI is turned on (ai/ai_setup.dart).
+class SuggestionChip extends StatelessWidget {
+  const SuggestionChip({super.key, required this.lead, required this.label, required this.semantics, required this.onTap});
 
   final Widget lead;
   final String label;

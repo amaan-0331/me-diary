@@ -44,6 +44,14 @@ android {
             signingConfig = signingConfigs.getByName(if (releaseKey != null) "release" else "debug")
         }
     }
+
+    // LiteRT (Ai.kt) for ARM phones only: its x86_64 library is 8 MB, for emulators and
+    // Chromebooks, where the AI simply says it isn't available.
+    packaging {
+        jniLibs {
+            excludes += "lib/x86_64/libLiteRt.so"
+        }
+    }
 }
 
 kotlin {
@@ -60,4 +68,6 @@ dependencies {
     // The Google Drive backup (DriveBackup.kt): Google's sign-in, and background runs.
     implementation("com.google.android.gms:play-services-auth:22.0.0")
     implementation("androidx.work:work-runtime:2.10.0")
+    // AI on this phone (Ai.kt): runs the feelings model on the CPU.
+    implementation("com.google.ai.edge.litert:litert:2.4.1")
 }

@@ -3,7 +3,7 @@ description: "Me: a private diary, and your life in lines."
 publish_to: "none"
 
 # versionName+versionCode. Releases are tagged v<versionName> (.github/workflows/release.yml).
-version: 0.3.0+3
+version: 0.4.0+4
 
 environment:
   sdk: ^3.12.2
@@ -14,6 +14,8 @@ dependencies:
   material_ui: ^1.13.0
   fluentui_system_icons: ^1.1.273
   path_provider: ^2.1.6
+  # Checks the AI model download (lib/diary/ai/).
+  crypto: ^3.0.6
   image_picker: ^1.2.4
   # Updates from GitHub Releases and Shorebird (lib/update/). 0.2.0:
   self_updater:

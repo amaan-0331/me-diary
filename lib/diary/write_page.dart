@@ -43,7 +43,7 @@ class _WritePageState extends State<WritePage> {
   late final bool _isNew;
   late final TextEditingController _text;
   final _focus = FocusNode();
-  Timer? _debounce, _suggestSoon;
+  Timer? _debounce, _suggestSoon, _feelSoon;
   _Saved _saved = _Saved.nothing;
   bool _inStore = false;
   bool _closed = false;
@@ -113,6 +113,8 @@ class _WritePageState extends State<WritePage> {
     _changed();
     _suggestSoon?.cancel();
     _suggestSoon = Timer(const Duration(milliseconds: 300), _suggest);
+    _feelSoon?.cancel();
+    _feelSoon = Timer(const Duration(milliseconds: 800), _feel);
   }
 
   // Suggestions -----------------------------------------------------------
@@ -122,6 +124,16 @@ class _WritePageState extends State<WritePage> {
   void _suggest() {
     if (!mounted || _closed) return;
     setState(() => _hints.read(_store, _e.text));
+  }
+
+  Future<void> _feel() async {
+    if (await _hints.feel(_e.text) && mounted && !_closed) setState(() {});
+  }
+
+  void _setFeeling(Feeling? f) {
+    _hints.feelingChanged(_e.feeling, f);
+    setState(() => _e.feeling = f);
+    _changed();
   }
 
   void _changed() {
@@ -179,6 +191,7 @@ class _WritePageState extends State<WritePage> {
     if (!_closed) scheduleMicrotask(_commit);
     _debounce?.cancel();
     _suggestSoon?.cancel();
+    _feelSoon?.cancel();
     _text.dispose();
     _focus.dispose();
     super.dispose();
@@ -230,8 +243,7 @@ class _WritePageState extends State<WritePage> {
   Future<void> _pickFeeling() async {
     final m = await pickFeeling(context, _e.feeling);
     if (m == null || !mounted) return;
-    setState(() => _e.feeling = m.$1);
-    _changed();
+    _setFeeling(m.$1);
   }
 
   Future<void> _pickPlace() async {
@@ -350,10 +362,7 @@ class _WritePageState extends State<WritePage> {
                             lead: FeelingBadge.of(_e.feeling!, size: 14),
                             label: _e.feeling!.label,
                             onTap: _pickFeeling,
-                            onRemove: () {
-                              setState(() => _e.feeling = null);
-                              _changed();
-                            },
+                            onRemove: () => _setFeeling(null),
                           ),
                       ],
                     ),
@@ -446,6 +455,11 @@ class _WritePageState extends State<WritePage> {
                     SuggestionRow(
                       date: _hints.date(_e),
                       people: _hints.people(_store, _e),
+                      feelings: _hints.feelings(_e),
+                      onFeeling: (w) {
+                        setState(() => _e.feeling = Suggestions.withWord(_e.feeling, w));
+                        _changed();
+                      },
                       onDate: (d) {
                         _hints.dateSet = true;
                         _setDate(d);

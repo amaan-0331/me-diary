@@ -1,6 +1,7 @@
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'ai/ai_setup.dart';
 import 'entry_page.dart';
 import 'model.dart';
 import 'settings_page.dart';
@@ -109,6 +110,8 @@ class TodayPage extends StatelessWidget {
             ],
           ),
         ),
+        // Beside the + button, until AI is turned on or turned down.
+        const Positioned(left: 20, right: 88, bottom: 16, child: AiBanner()),
         Positioned(
           right: 20,
           bottom: 16,

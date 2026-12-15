@@ -2,8 +2,12 @@
 // SHOTS=<dir> set, it also saves each screen as a PNG there:
 //   SHOTS=/tmp/shots flutter test test/diary/screens_test.dart
 import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:me_diary/diary/ai/ai.dart';
+import 'package:me_diary/diary/ai/feelings.dart';
 import 'package:me_diary/diary/backup.dart';
 import 'package:me_diary/diary/diary_shell.dart';
 import 'package:me_diary/diary/entry_page.dart';
@@ -396,6 +400,129 @@ void main() {
     final e = store.entries.firstWhere((e) => e.text.endsWith('Lovely.'));
     expect(e.people, [id('Aisha')]);
     expect(e.date, FuzzyDate.of(DateTime.now().subtract(const Duration(days: 1))));
+  });
+
+  /// AI on this phone, with the model "downloaded" (a stand-in for the
+  /// native side: token counts for vectors) when [on].
+  Future<void> ai(WidgetTester t, {bool? on}) async {
+    final dir = Directory.systemTemp.createTempSync('ai');
+    addTearDown(() {
+      Ai.reset();
+      dir.deleteSync(recursive: true);
+    });
+    final vocab = File('test/fixtures/ai/e5-small-vocab.txt');
+    Ai.files = [ModelFile('model.tflite', '', 10, ''), ModelFile('vocab.txt', '', vocab.lengthSync(), '')];
+    if (on != null) File('${dir.path}/state.json').writeAsStringSync('{"on":$on}');
+    if (on == true) {
+      Directory('${dir.path}/feelings-1').createSync();
+      File('${dir.path}/feelings-1/model.tflite').writeAsBytesSync(List.filled(10, 0));
+      vocab.copySync('${dir.path}/feelings-1/vocab.txt');
+    }
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('me/ai'), (call) async {
+      if (call.method == 'supported') return true;
+      if (call.method != 'embed') return null;
+      return [
+        for (final ids in (call.arguments as Map)['ids'] as List)
+          () {
+            final v = Float32List(384);
+            for (final id in ids as Int32List) {
+              v[id % 384] += 1;
+            }
+            final n = sqrt(v.fold(0.0, (a, x) => a + x * x));
+            return Float32List.fromList([for (final x in v) x / n]);
+          }(),
+      ];
+    });
+    await t.runAsync(() async {
+      await Ai.init(dir: dir, download: false);
+      if (on == true) await Feelings.get();
+    });
+  }
+
+  testWidgets('AI: the banner, turning it on, and Settings', (t) async {
+    await ai(t);
+    await app(t);
+    expect(find.text('AI, only on your phone'), findsOneWidget);
+    await _shot(t, '40-ai-banner');
+
+    await t.tap(find.text('Take a look'));
+    await t.pumpAndSettle();
+    expect(find.text('Runs on this phone'), findsOneWidget);
+    await _shot(t, '41-ai-hello');
+    await t.tap(find.text('Turn on'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Download · '), findsOneWidget);
+    await _shot(t, '42-ai-feelings');
+
+    // Back is the first step again, and nothing was turned on.
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(find.text('Runs on this phone'), findsOneWidget);
+    expect(Ai.instance.on, isNull);
+    await t.tap(find.text('Turn on'));
+    await t.pumpAndSettle();
+
+    // The download itself is tested in ai_test.dart; here it shows going.
+    await t.tap(find.textContaining('Download · '));
+    await t.pump();
+    expect(Ai.instance.on, isTrue);
+    Ai.instance
+      ..state = ModelState.downloading
+      ..progress = .42
+      ..notifyListeners();
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('42%'), findsOneWidget);
+    expect(find.text('Talk it through'), findsOneWidget);
+    await _shot(t, '43-ai-downloading');
+    Ai.instance
+      ..state = ModelState.ready
+      ..notifyListeners();
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.text('Ready'), findsOneWidget);
+    await _shot(t, '44-ai-ready');
+    await t.tap(find.text('Done'));
+    await t.pumpAndSettle();
+    expect(find.text('AI, only on your phone'), findsNothing);
+
+    await open(t, SettingsPage.route());
+    await t.scrollUntilVisible(find.text('Feeling suggestions'), 300);
+    await t.pumpAndSettle();
+    expect(find.textContaining('On · uses'), findsOneWidget);
+    await _shot(t, '45-ai-settings');
+    await t.tap(find.text('Feeling suggestions'));
+    await t.pumpAndSettle();
+    expect(Ai.instance.on, isFalse);
+    expect(find.text('Off'), findsOneWidget);
+  });
+
+  testWidgets('AI: the banner closes for good', (t) async {
+    await ai(t);
+    await app(t);
+    await t.tap(find.bySemanticsLabel('Hide'));
+    await t.pumpAndSettle();
+    expect(find.text('AI, only on your phone'), findsNothing);
+    expect(Ai.instance.showBanner, isFalse);
+  });
+
+  testWidgets('AI: feelings are suggested as you write; a tap adds one', (t) async {
+    await ai(t, on: true);
+    await app(t);
+    await open(t, WritePage.route());
+    await t.enterText(find.byType(TextField).first, 'So proud of what I achieved');
+    await t.pump(const Duration(milliseconds: 900));
+    // The model's answer comes over a channel, which needs real time.
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.text('Proud'), findsOneWidget);
+    await _shot(t, '46-ai-feeling-suggested');
+    await t.tap(find.text('Proud'));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.widgetWithText(InfoChip, 'Proud'), findsOneWidget);
+    await _shot(t, '47-ai-feeling-added');
+    nav.currentState!.pop();
+    await t.pumpAndSettle();
+    expect(store.entries.firstWhere((e) => e.text.startsWith('So proud')).feeling!.words, ['Proud']);
   });
 
   testWidgets('the feeling sheet: start from a word, add your own', (t) async {

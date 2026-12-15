@@ -1,0 +1,12 @@
+# The converter's Python 3.12 environment. The pins matter: newer jax breaks
+# LiteRT's StableHLO step ("vhlo.fma_v1"), newer torchao breaks litert-torch.
+torch==2.9.1
+transformers==5.27.1
+tokenizers==0.23.3
+litert-torch==0.8.0
+ai-edge-litert==2.1.2
+ai-edge-quantizer==0.4.2
+torchao==0.14.1
+jax==0.8.0
+jaxlib==0.8.0
+numpy==2.5.5
