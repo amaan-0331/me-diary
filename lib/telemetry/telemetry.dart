@@ -382,6 +382,10 @@ abstract final class Telemetry {
   /// the first time in a run it's reported with what was using it.
   static Future<void> _memoryPressure() async {
     final v = await Vitals.read(pss: true);
+    // Android also sends this when the app just goes to the background
+    // (trim on UI hidden), with plenty free. Only count it when the app is in
+    // front, or the phone itself says it is low.
+    if (!v.low && WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
     HealthLog.instance.add('memory', 'Phone low on memory', 'On $screen · app ${_mb(v.rss)} · phone free ${_mb(v.phoneFree)}');
     if (!sending) return;
     Sentry.metrics.count('app.memory_pressure', 1, attributes: {'screen': SentryAttribute.string(screen)});
