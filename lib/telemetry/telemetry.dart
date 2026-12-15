@@ -102,24 +102,19 @@ abstract final class Telemetry {
 
   static Future<void> _init({AppRunner? appRunner}) => SentryFlutter.init((o) {
     o.dsn = dsn;
+    // Sentry's own log, with --dart-define=SENTRY_DEBUG=true.
+    o.debug = const bool.fromEnvironment('SENTRY_DEBUG');
     // "test" for emulator runs: --dart-define=SENTRY_ENVIRONMENT=test.
     o.environment = const String.fromEnvironment('SENTRY_ENVIRONMENT', defaultValue: kReleaseMode ? 'production' : 'debug');
     o.addInAppInclude('me_diary');
-    // A handful of phones: every screen and every AI run, not a sample.
-    o.tracesSampleRate = 1;
-    // Never the diary.
-    o.sendDefaultPii = false;
+    // Never a picture of the screen: no screenshots, layouts or replays.
     o.attachScreenshot = false;
     o.attachViewHierarchy = false;
     o.replay.sessionSampleRate = 0;
     o.replay.onErrorSampleRate = 0;
-    o.enablePrintBreadcrumbs = false;
     o.enableUserInteractionBreadcrumbs = false;
     o.enableUserInteractionTracing = false;
-    o.recordHttpBreadcrumbs = false;
-    o.beforeSend = cleanEvent;
-    o.beforeSendTransaction = cleanTransaction;
-    o.beforeBreadcrumb = cleanBreadcrumb;
+    configure(o);
     // What helps: the app going to the background and back, memory warnings,
     // errors Flutter would otherwise keep quiet (a photo that won't load).
     o.enableAppLifecycleBreadcrumbs = true;
@@ -130,6 +125,24 @@ abstract final class Telemetry {
     // started once, by the app.
     o.autoInitializeNativeSdk = engine == 'app';
   }, appRunner: appRunner);
+
+  /// What every report needs, Flutter or not (tested with a stand-in
+  /// transport in test/telemetry/sentry_options_test.dart).
+  @visibleForTesting
+  static void configure(SentryOptions o) {
+    // A handful of phones: every screen and every AI run, not a sample.
+    o.tracesSampleRate = 1;
+    // Transactions, as `record` and `tab` make them. Sentry 10.8 starts in
+    // "streaming" mode, where startTransaction does nothing at all.
+    o.traceLifecycle = SentryTraceLifecycle.static;
+    // Never the diary.
+    o.sendDefaultPii = false;
+    o.enablePrintBreadcrumbs = false;
+    o.recordHttpBreadcrumbs = false;
+    o.beforeSend = cleanEvent;
+    o.beforeSendTransaction = cleanTransaction;
+    o.beforeBreadcrumb = cleanBreadcrumb;
+  }
 
   static void _scope() {
     if (!sending) return;
@@ -260,7 +273,9 @@ abstract final class Telemetry {
     if (vitals != null) HealthLog.instance.sawMemory(screen, vitals.rss);
     if (!sending) return;
     final all = {...tags, 'screen': screen, if (vitals?.thermal != null) 'thermal': vitals!.thermalName, if (vitals?.powerSave ?? false) 'power_save': 'on'};
-    final t = Sentry.startTransaction(name, op, startTimestamp: start, bindToScope: false);
+    // Sentry reads times as UTC: a local time would land hours off (and in the future east of
+    // Greenwich, where nothing shows it).
+    final t = Sentry.startTransaction(name, op, startTimestamp: start.toUtc(), bindToScope: false);
     all.forEach(t.setTag);
     final attrs = {for (final MapEntry(:key, :value) in all.entries) key: SentryAttribute.string(value)};
     void put(Map<String, num?> m, SentryMeasurementUnit unit, String metricUnit) {
@@ -275,7 +290,7 @@ abstract final class Telemetry {
     put(bytes, InformationSentryMeasurementUnit.byte, SentryMetricUnit.byte);
     put(counts, SentryMeasurementUnit.none, 'none');
     if (vitals != null) _vitalsOn(t, vitals);
-    unawaited(t.finish(status: ok ? const SpanStatus.ok() : const SpanStatus.internalError(), endTimestamp: end));
+    unawaited(t.finish(status: ok ? const SpanStatus.ok() : const SpanStatus.internalError(), endTimestamp: (end ?? DateTime.now()).toUtc()));
   }
 
   static void _vitalsOn(ISentrySpan t, Vitals v) {
@@ -319,7 +334,11 @@ abstract final class Telemetry {
     _onScreen(name);
     if (!sending) return;
     Sentry.addBreadcrumb(Breadcrumb(type: 'navigation', category: 'navigation', data: {'to': name, 'kind': 'tab'}));
-    Sentry.startTransaction(name, 'ui.load', bindToScope: false, autoFinishAfter: const Duration(seconds: 3), trimEnd: true);
+    final t = Sentry.startTransaction(name, 'ui.load', bindToScope: false, autoFinishAfter: const Duration(seconds: 3), trimEnd: true);
+    // Its first frame, as Sentry times a page's. (Sentry drops a screen timing with nothing in it.)
+    final drawn = t.startChild('ui.load.initial_display', description: '$name initial display');
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(drawn.finish()));
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   /// Each page's tab showing: coming back to the page is coming back to it.

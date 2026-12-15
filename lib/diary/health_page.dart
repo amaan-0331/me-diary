@@ -15,7 +15,8 @@ import 'widgets.dart';
 class HealthPage extends StatefulWidget {
   const HealthPage({super.key});
 
-  static Route<void> route() => diaryRoute((_) => const HealthPage(), name: '/diary/health');
+  // Not "/diary/health": Sentry's health-check filter drops anything named like that.
+  static Route<void> route() => diaryRoute((_) => const HealthPage(), name: '/diary/phone-health');
 
   @override
   State<HealthPage> createState() => _HealthPageState();
@@ -346,7 +347,7 @@ String screenName(String route) => switch (route) {
   '/diary/person/edit' => 'Editing a person',
   '/diary/person/connect' => 'Adding a connection',
   '/diary/settings' => 'Settings',
-  '/diary/health' => 'Phone health',
+  '/diary/phone-health' => 'Phone health',
   '/diary/ai' => 'AI setup',
   '/diary/talk' => 'Talk it through',
   '/diary/talk/models' => 'Choosing a model',

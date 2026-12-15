@@ -142,6 +142,11 @@ Release builds report as `production`. Debug builds report only with
 runs, so they stay out of the real numbers. Patches are tagged `patch`, and phones are tagged
 `phone.ram` (`4 GB`, `8 GB`…).
 
+Two traps, both met: Sentry 10.8 starts in "streaming" mode, where `startTransaction` does
+nothing, so `Telemetry.configure` sets `traceLifecycle` to `static`
+(`test/telemetry/sentry_options_test.dart` keeps it). And Sentry's health-check filter drops
+any timing named like `*/health`, so the Phone health route is `/diary/phone-health`.
+
 ## Updates
 
 Me updates itself without a store (`lib/update/`, package `self_updater`), like AMN:
