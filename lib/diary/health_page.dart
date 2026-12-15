@@ -60,7 +60,9 @@ class _HealthPageState extends State<HealthPage> {
               children: [
                 RoundButton(icon: FluentIcons.arrow_left_24_regular, label: 'Back', onTap: () => Navigator.maybePop(context)),
                 const SizedBox(width: 4),
-                Flexible(child: Text('Phone health', style: Txt.serif(24), overflow: TextOverflow.ellipsis)),
+                Flexible(
+                  child: Text('Phone health', style: Txt.serif(24), overflow: TextOverflow.ellipsis),
+                ),
               ],
             ),
           ),
@@ -474,6 +476,13 @@ class _Reports extends StatelessWidget {
           const SizedBox(height: 14),
           BigButton(label: 'Tell the developer something', primary: false, icon: FluentIcons.chat_20_regular, onTap: onTell),
           const SizedBox(height: 4),
+          // Test builds only (--dart-define=SENTRY_ENVIRONMENT=test): an error nobody catches, to
+          // check reports reach Sentry the way a real one would.
+          if (const String.fromEnvironment('SENTRY_ENVIRONMENT') == 'test')
+            TextButton(
+              onPressed: () => throw StateError('Test error from the diary app: checking reports reach Sentry'),
+              child: Text('Send a test error', style: Txt.sans(14, color: Tone.amber)),
+            ),
           TextButton(
             onPressed: HealthLog.instance.clear,
             child: Text('Clear this page', style: Txt.sans(14, color: Tone.sub)),
