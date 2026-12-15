@@ -38,7 +38,7 @@ class TalkPage extends StatefulWidget {
 
   static Route<void> route({String? entryId, String? talkId, bool fresh = false}) => diaryRoute(
     (_) => TalkPage(entryId: entryId, talkId: talkId, fresh: fresh),
-    name: 'talk',
+    name: '/diary/talk',
   );
 
   /// Into a talk, or to the model list first when there's no model yet.

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:self_updater/self_updater.dart';
 
 import '../diary/theme.dart';
+import '../telemetry/telemetry.dart';
 import 'updater.dart';
 
 bool _askedThisLaunch = false;
@@ -13,7 +14,9 @@ Future<void> offerUpdates(BuildContext context) async {
   if (_askedThisLaunch) return;
   _askedThisLaunch = true;
   final u = updater;
+  final took = Stopwatch()..start();
   await u.check();
+  Telemetry.timing('net.update_check', took.elapsedMilliseconds, tags: {'found': u.hasUpdate ? 'yes' : 'no'});
   if (context.mounted && u.hasUpdate) await showUpdateSheet(context);
 }
 

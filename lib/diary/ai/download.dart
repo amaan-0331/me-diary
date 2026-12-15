@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
+import '../../telemetry/telemetry.dart';
 import 'talk_engine.dart';
 
 /// A file a model needs, and how to tell it's the right one.
@@ -331,3 +332,19 @@ HttpClient modelClient() => HttpClient()
   ..connectionTimeout = const Duration(seconds: 20)
   ..maxConnectionsPerHost = _connections + 1
   ..userAgent = 'Me diary';
+
+/// A model download finished: how big, how long, how fast, for the
+/// reports and the Health page.
+void reportDownload(String model, int bytes, DateTime start) {
+  final ms = DateTime.now().difference(start).inMilliseconds;
+  final perSecond = ms > 0 ? bytes * 1000 / ms : null;
+  Telemetry.record(
+    'Download: $model',
+    'download.model',
+    start: start,
+    tags: {'model': model},
+    ms: {'took': ms},
+    bytes: {'size': bytes, 'per_second': perSecond},
+    summary: '${(bytes / (1 << 20)).round()} MB in ${(ms / 1000).round()} s${perSecond == null ? '' : ' · ${(perSecond / (1 << 20)).toStringAsFixed(1)} MB/s'}',
+  );
+}

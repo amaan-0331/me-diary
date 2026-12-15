@@ -3,7 +3,7 @@ description: "Me: a private diary, and your life in lines."
 publish_to: "none"
 
 # versionName+versionCode. Releases are tagged v<versionName> (.github/workflows/release.yml).
-version: 0.5.2+8
+version: 0.6.0+9
 
 environment:
   sdk: ^3.12.2
@@ -22,6 +22,8 @@ dependencies:
     git:
       url: https://github.com/amaan-0331/self_updater.git
       ref: 37cffb622553b7183d6d713dc4545e0a72fb7229
+  sentry_flutter: ^10.8.0
+  shorebird_code_push: ^2.0.7
 
 dev_dependencies:
   flutter_test:

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../../telemetry/telemetry.dart';
 import '../model.dart';
 import '../store.dart';
 import 'guard.dart';
@@ -118,19 +119,76 @@ class TalkController extends ChangeNotifier {
     for (final e in recentEntries(store, _clock())) {
       _shown.add(e.id);
     }
+    final model = TalkAi.instance.usable?.id ?? 'unknown';
+    final start = DateTime.now();
+    final before = Vitals.read(pss: true);
     try {
       final l = await backend.load(path, mtp: TalkAi.instance.usable?.mtp ?? false);
       if (l != null) loaded = l;
+      final loadedAt = DateTime.now();
       // The phone reads the prompt here, before you've sent anything.
       await _restart();
       phase = live != null ? TalkPhase.replying : TalkPhase.ready;
-    } catch (e) {
+      unawaited(_reportLoad(model, start, loadedAt, DateTime.now(), before));
+    } catch (e, st) {
       debugPrint('Talk: $e');
       error = '$e';
       phase = TalkPhase.failed;
+      Telemetry.error(e, st, where: 'talk.load', tags: {'model': model});
     }
     _notify();
   }
+
+  /// How the model loaded: where, how long, and the memory it took. Numbers
+  /// only.
+  Future<void> _reportLoad(String model, DateTime start, DateTime loadedAt, DateTime readyAt, Future<Vitals> before) async {
+    final b = await before;
+    final a = await Vitals.read(pss: true);
+    final l = loaded;
+    final mode = l?.mode ?? 'unknown';
+    Telemetry.record(
+      'Talk: load model',
+      'ai.talk.load',
+      start: start,
+      end: readyAt,
+      tags: {'model': model, 'mode': mode, if (l != null && l.threads > 0) 'threads': '${l.threads}', 'warm': l == null || l.ms == 0 ? 'yes' : 'no'},
+      ms: {'load': l?.ms, 'wait': loadedAt.difference(start).inMilliseconds, 'prefill': readyAt.difference(loadedAt).inMilliseconds},
+      bytes: {'app.memory.before': b.rss, 'app.memory.added': a.rss - b.rss, if (a.pss != null && b.pss != null) 'app.memory.pss.added': a.pss! - b.pss!, 'phone.memory.free.before': b.phoneFree},
+      vitals: a,
+      summary: '$model on ${mode.toUpperCase()} · loaded in ${l?.ms ?? 0} ms · app memory ${_mb(b.rss)} → ${_mb(a.rss)}',
+    );
+  }
+
+  /// How a reply went: how soon its first word came, how fast it wrote, and
+  /// memory after. Never what was said.
+  Future<void> _reportReply(ReplyStats? s, String outcome, DateTime start, DateTime end) async {
+    final v = await Vitals.read(pss: true);
+    final model = TalkAi.instance.usable?.id ?? 'unknown';
+    final rate = s?.rate;
+    Telemetry.record(
+      'Talk: reply',
+      'ai.talk.reply',
+      start: start,
+      end: end,
+      ok: outcome != 'failed',
+      tags: {'model': model, 'mode': s?.mode ?? loaded?.mode ?? 'unknown', 'outcome': outcome},
+      ms: {'first_word': s?.firstMs, 'writing': s?.ms},
+      counts: {
+        'tokens.read': s?.read,
+        'tokens.written': s?.wrote,
+        'tokens_per_second': rate,
+        'read_per_second': s?.readRate,
+        'window.used': s?.window,
+        'window.full': s?.window == null ? null : s!.window! / s.max * 100,
+      },
+      vitals: v,
+      summary: s == null
+          ? outcome
+          : '${s.mode.toUpperCase()} · first word ${s.firstMs ?? '?'} ms · ${rate?.toStringAsFixed(1) ?? '?'} tok/s · app memory ${_mb(v.rss)}',
+    );
+  }
+
+  static String _mb(int b) => '${(b / (1 << 20)).round()} MB';
 
   int get _size => _system.length + talk.history.fold(0, (a, h) => a + h.$2.length);
 
@@ -216,6 +274,8 @@ class TalkController extends ChangeNotifier {
     var crossed = false;
     var failed = false;
     var asked = false;
+    var outcome = 'ok';
+    final sentAt = DateTime.now();
     int? tokens;
     final done = Completer<void>();
     if (reply.stopped) {
@@ -235,6 +295,7 @@ class TalkController extends ChangeNotifier {
               raw += piece;
               if (replyCrossesLine(raw)) {
                 crossed = true;
+                outcome = 'guarded';
                 reply
                   ..text = safeReply
                   ..fixed = true;
@@ -246,9 +307,11 @@ class TalkController extends ChangeNotifier {
               reply.text = tidyReply(raw);
               if (!_disposed) written.value = reply.text;
             },
-            onError: (Object e) {
+            onError: (Object e, StackTrace st) {
               debugPrint('Talk: $e');
               failed = true;
+              outcome = 'failed';
+              Telemetry.error(e, st, where: 'talk.reply', tags: {'model': TalkAi.instance.usable?.id ?? 'unknown', 'mode': loaded?.mode ?? 'unknown'});
               if (reply.text.isEmpty) {
                 reply
                   ..text = 'Sorry, I lost my words there. Try again?'
@@ -262,6 +325,10 @@ class TalkController extends ChangeNotifier {
           );
     }
     await done.future;
+    if (asked) {
+      if (reply.stopped && outcome == 'ok') outcome = 'stopped';
+      unawaited(_reportReply(reply.stats, outcome, sentAt, DateTime.now()));
+    }
     _reply = null;
     live = null;
     reply.text = reply.text.trimRight();
@@ -282,8 +349,9 @@ class TalkController extends ChangeNotifier {
         try {
           if (path != null) loaded = await backend.load(path, mtp: TalkAi.instance.usable?.mtp ?? false) ?? loaded;
           await _restart();
-        } catch (e) {
+        } catch (e, st) {
           debugPrint('Talk: $e');
+          Telemetry.error(e, st, where: 'talk.reload', tags: {'model': TalkAi.instance.usable?.id ?? 'unknown'});
         }
       }();
     } else if (crossed || (reply.stopped && asked)) {

@@ -170,7 +170,7 @@ enum _Step { hello, feelings, download }
 class AiSetup extends StatefulWidget {
   const AiSetup({super.key});
 
-  static Route<void> route() => diaryRoute((_) => const AiSetup(), name: 'ai');
+  static Route<void> route() => diaryRoute((_) => const AiSetup(), name: '/diary/ai');
 
   @override
   State<AiSetup> createState() => _AiSetupState();

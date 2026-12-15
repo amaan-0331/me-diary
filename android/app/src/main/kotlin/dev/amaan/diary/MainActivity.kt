@@ -27,6 +27,7 @@ class MainActivity : FlutterActivity() {
         here.attach(flutterEngine.dartExecutor.binaryMessenger)
         handoff.attach(flutterEngine.dartExecutor.binaryMessenger)
         Ai.attach(flutterEngine.dartExecutor.binaryMessenger)
+        Health.attach(this, flutterEngine.dartExecutor.binaryMessenger)
         talk.attach(flutterEngine.dartExecutor.binaryMessenger)
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "me/backup")
         backup = channel

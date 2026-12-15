@@ -11,3 +11,8 @@
 # the rest by name. Without this, starting a talk crashed in release builds only
 # ("NoSuchMethodError: SamplerConfig.getTopK").
 -keep class com.google.ai.edge.litertlm.** { *; }
+
+# Crash reports (Sentry) name the app's own classes and lines, so they read without a mapping
+# file: keep the names and line numbers of dev.amaan.diary (a few KB).
+-keepattributes SourceFile,LineNumberTable
+-keepnames class dev.amaan.diary.** { *; }

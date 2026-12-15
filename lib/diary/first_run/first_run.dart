@@ -414,6 +414,12 @@ class _WelcomeState extends State<_Welcome> {
                 ),
                 const SizedBox(height: 24),
                 BigButton(label: 'Start yours', onTap: widget.onStart),
+                const SizedBox(height: 12),
+                Text(
+                  'Me sends crash and speed reports, never what you write. You can turn them off in Settings.',
+                  textAlign: TextAlign.center,
+                  style: Txt.sans(12, color: Tone.faint, height: 1.45),
+                ),
               ],
             ),
           ),

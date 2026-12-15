@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../telemetry/telemetry.dart';
 import 'ai.dart' show ModelState;
 import 'download.dart';
 import 'talk_engine.dart';
@@ -220,6 +221,7 @@ class TalkAi extends ChangeNotifier {
     progress = 0;
     notifyListeners();
     final http = modelClient();
+    final start = DateTime.now();
     try {
       final out = _file(m)!;
       await out.parent.create(recursive: true);
@@ -238,11 +240,13 @@ class TalkAi extends ChangeNotifier {
       );
       if (got) {
         state = ModelState.ready;
+        reportDownload(m.id, m.bytes, start);
         await _dropOthers();
       }
-    } catch (e) {
+    } catch (e, st) {
       debugPrint('Talk: download: $e');
       state = ModelState.failed;
+      Telemetry.error(e, st, where: 'talk.download', tags: {'model': m.id}, level: Telemetry.isNetwork(e) ? SentryLevel.warning : SentryLevel.error);
     } finally {
       http.close(force: true);
       if (_cancel && state == ModelState.downloading) state = ModelState.none;

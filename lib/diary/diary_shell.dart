@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../telemetry/telemetry.dart';
 import 'backup.dart';
 import 'browse_page.dart';
 import 'first_run/first_run.dart';
@@ -69,9 +70,20 @@ class _DiaryShellState extends State<DiaryShell> {
       ..addListener(_onNav);
   }
 
+  /// Each tab as a screen, for the reports and the Health page.
+  static const _tabs = ['/diary/today', '/diary/life', '/diary/browse'];
+  int? _shown;
+
   void _onNav() {
     if (!mounted) return;
     setState(() => _built.add(_nav!.tab));
+    _showing(_nav!.tab);
+  }
+
+  void _showing(int tab) {
+    if (_shown == tab) return;
+    _shown = tab;
+    Telemetry.tab(_tabs[tab]);
   }
 
   @override
@@ -90,6 +102,10 @@ class _DiaryShellState extends State<DiaryShell> {
     }
     if (_welcome == null) _opened(store);
     if (_welcome!) {
+      if (_shown != -1) {
+        _shown = -1;
+        Telemetry.tab('/diary/welcome');
+      }
       return FirstRun(
         onDone: () {
           setState(() => _welcome = false);
@@ -97,6 +113,7 @@ class _DiaryShellState extends State<DiaryShell> {
         },
       );
     }
+    if (_shown == null || _shown == -1) _showing(tab);
     return BackupWatcher(
       child: PopScope(
         canPop: tab == 0,

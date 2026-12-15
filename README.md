@@ -107,6 +107,41 @@ turned on.
 The diary text (not the photos) is also part of Android's own Google backup
 (`data_extraction_rules.xml`).
 
+## Crash and speed reports
+
+The app sends crash and speed reports to Sentry (sentry.io, org `amaan-personal`, project
+`me-diary`, EU region), on unless turned off in **Settings → Reports**. `lib/telemetry/` does it:
+
+- **Errors and crashes**: Dart errors, Kotlin crashes, native C++ crashes (the AI libraries),
+  and freezes (ANRs). Errors the app gets past are reported too, with where they happened
+  (`Telemetry.error`): an unreadable diary file, a model that won't load, a failed download.
+- **Screens**: every page route is named (`/diary/write`, `/diary/talk`…), and the Diary, Life
+  and Browse tabs count as screens. Each one is timed as it opens, with its slow and frozen
+  frames; app start is timed too.
+- **Memory**: app memory and the phone's free memory, grouped by screen, every 30 s and on each
+  screen (metrics `app.memory`, `phone.memory.free`). Android's low-memory warnings are counted,
+  and the first one in each run is reported with what was using memory.
+- **AI**: each Talk model load (`ai.talk.load`: GPU or CPU, load and prefill time, memory
+  added) and each reply (`ai.talk.reply`: time to first word, tokens a second, window use,
+  memory, heat). Also the feelings model's load and runs, model downloads (size, speed), the
+  weather and place lookups, and the update check.
+
+Every report passes through `scrub.dart` before it leaves the phone. It drops tap, console and
+web-request breadcrumbs, cuts error messages to their first line, removes query strings (the
+weather link has a rough location) and long quoted text, and keeps only a random report ID as
+"who". There are no screenshots, view hierarchies or replays, and no diary text, names, places
+or chats. `test/telemetry/scrub_test.dart` checks this.
+
+**Settings → Phone health** shows the same numbers on the phone itself, whether reports are on
+or off. It has memory now and at its peak, heat, battery, smoothness since the app opened, the
+heaviest screens, recent problems and AI runs, and the phone's report ID, so a friend can say
+which phone is theirs. "Tell the developer something" sends a typed note as Sentry feedback.
+
+Release builds report as `production`. Debug builds report only with
+`--dart-define=SENTRY_DEBUG=true`. Use `--dart-define=SENTRY_ENVIRONMENT=test` for emulator
+runs, so they stay out of the real numbers. Patches are tagged `patch`, and phones are tagged
+`phone.ram` (`4 GB`, `8 GB`…).
+
 ## Updates
 
 Me updates itself without a store (`lib/update/`, package `self_updater`), like AMN:

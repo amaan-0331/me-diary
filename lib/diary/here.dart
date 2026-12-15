@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../telemetry/telemetry.dart';
 import 'model.dart';
 
 /// The weather and place right now, for a new entry: roughly where you are
@@ -57,8 +58,16 @@ class Here {
   static Future<EntryWeather?> Function(double lat, double lon) weatherSource = weatherAt;
 
   static Future<String?> _placeName(double lat, double lon) async {
-    final name = await _channel.invokeMethod<String>('placeName', {'lat': lat, 'lon': lon});
-    return name == null || name.trim().isEmpty ? null : name.trim();
+    final took = Stopwatch()..start();
+    var found = false;
+    try {
+      final name = await _channel.invokeMethod<String>('placeName', {'lat': lat, 'lon': lon});
+      found = name != null && name.trim().isNotEmpty;
+      return found ? name.trim() : null;
+    } finally {
+      // Only how long it took and whether there was a name: never the name.
+      Telemetry.timing('net.place', took.elapsedMilliseconds, ok: found);
+    }
   }
 
   static Future<T?> _quietly<T>(Future<T?> f) => f.then<T?>((v) => v, onError: (_) => null);
@@ -74,14 +83,22 @@ class Here {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 8)
       ..userAgent = 'Me diary';
+    final took = Stopwatch()..start();
+    var status = 'error';
     try {
       final req = await client.getUrl(uri);
       final res = await req.close().timeout(const Duration(seconds: 10));
+      status = '${res.statusCode}';
       if (res.statusCode != 200) return null;
       final body = await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 10));
       return weatherFromOpenMeteo(jsonDecode(body));
+    } catch (e) {
+      status = e.runtimeType.toString();
+      rethrow;
     } finally {
       client.close(force: true);
+      // Only how long and how it went: never where.
+      Telemetry.timing('net.weather', took.elapsedMilliseconds, tags: {'status': status}, ok: status == '200');
     }
   }
 }

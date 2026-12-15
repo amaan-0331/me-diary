@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../telemetry/telemetry.dart';
 import '../update/update_flow.dart';
 import 'ai/ai.dart';
 import 'ai/ai_setup.dart';
@@ -9,6 +10,7 @@ import 'ai/talk_ai.dart';
 import 'ai/talk_models.dart';
 import 'ai/talk_models_page.dart';
 import 'backup.dart';
+import 'health_page.dart';
 import 'model.dart';
 import 'sheets.dart';
 import 'store.dart';
@@ -21,7 +23,7 @@ import 'widgets.dart';
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
 
-  static Route<void> route() => diaryRoute((_) => const SettingsPage());
+  static Route<void> route() => diaryRoute((_) => const SettingsPage(), name: '/diary/settings');
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -323,6 +325,10 @@ class _SettingsPageState extends State<SettingsPage> {
                   Text('AI ON THIS PHONE', style: Txt.caps(color: Tone.faint, size: 12)),
                   const SizedBox(height: 8),
                   ListenableBuilder(listenable: Ai.instance, builder: (context, _) => _AiCard(onRemove: _removeAi)),
+                  const SizedBox(height: 24),
+                  Text('REPORTS', style: Txt.caps(color: Tone.faint, size: 12)),
+                  const SizedBox(height: 8),
+                  const _ReportsCard(),
                   const SizedBox(height: 24),
                   Text('YOUR DIARY', style: Txt.caps(color: Tone.faint, size: 12)),
                   const SizedBox(height: 8),
@@ -700,6 +706,36 @@ class _BackupCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Crash and speed reports: on or off, and the phone's own health page.
+class _ReportsCard extends StatelessWidget {
+  const _ReportsCard();
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+        valueListenable: Telemetry.on,
+        builder: (context, on, _) => Container(
+          padding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
+          decoration: BoxDecoration(color: Tone.card, borderRadius: BorderRadius.circular(18)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _Setting(
+                title: 'Send crash and speed reports',
+                value: 'Crashes, slow screens, memory and AI speed, so they can be fixed. Never your words, people, places or photos.',
+                trailing: Switch(value: on, activeTrackColor: Tone.amber, onChanged: Telemetry.setOn),
+                onTap: () => Telemetry.setOn(!on),
+              ),
+              _Setting(
+                title: 'Phone health',
+                value: 'Memory, smoothness, AI speed and recent problems on this phone',
+                onTap: () => Navigator.push(context, HealthPage.route()),
+              ),
+            ],
+          ),
+        ),
+      );
 }
 
 /// A setting inside the backup card: a title, its value, and a way to change it.

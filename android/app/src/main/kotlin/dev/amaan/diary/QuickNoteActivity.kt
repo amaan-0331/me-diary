@@ -53,6 +53,7 @@ class QuickNoteActivity : FlutterActivity() {
         quick = channel
         here.attach(flutterEngine.dartExecutor.binaryMessenger)
         Ai.attach(flutterEngine.dartExecutor.binaryMessenger)
+        Health.attach(this, flutterEngine.dartExecutor.binaryMessenger)
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 // True if the app took the note in.

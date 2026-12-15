@@ -19,7 +19,7 @@ class PersonPage extends StatelessWidget {
 
   final String id;
 
-  static Route<void> route(String id) => diaryRoute((_) => PersonPage(id: id));
+  static Route<void> route(String id) => diaryRoute((_) => PersonPage(id: id), name: '/diary/person');
 
   @override
   Widget build(BuildContext context) {

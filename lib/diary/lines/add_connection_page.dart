@@ -29,7 +29,7 @@ class AddConnectionPage extends StatefulWidget {
 
   final String person;
 
-  static Route<void> route(String person) => diaryRoute((_) => AddConnectionPage(person: person), sheet: true);
+  static Route<void> route(String person) => diaryRoute((_) => AddConnectionPage(person: person), name: '/diary/person/connect', sheet: true);
 
   @override
   State<AddConnectionPage> createState() => _AddConnectionPageState();

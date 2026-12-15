@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../telemetry/telemetry.dart';
 import 'download.dart';
 import 'feelings.dart';
 
@@ -193,6 +194,8 @@ class Ai extends ChangeNotifier {
     progress = 0;
     notifyListeners();
     final http = modelClient();
+    final start = DateTime.now();
+    var fetched = 0;
     try {
       if (!await Feelings.supported()) throw FeelingsUnsupported();
       await Directory(modelPath).create(recursive: true);
@@ -213,7 +216,9 @@ class Ai extends ChangeNotifier {
         });
         if (!got) return; // Turned off meanwhile.
         done += f.bytes;
+        fetched += f.bytes;
       }
+      if (fetched > 0) reportDownload('feelings-1', fetched, start);
       state = ModelState.preparing;
       notifyListeners();
       await Feelings.prepare();
@@ -222,9 +227,10 @@ class Ai extends ChangeNotifier {
       _unsupported = true;
       state = ModelState.unsupported;
       await _write();
-    } catch (e) {
+    } catch (e, st) {
       debugPrint('AI: download: $e');
       state = ModelState.failed;
+      Telemetry.error(e, st, where: 'feelings.download', level: Telemetry.isNetwork(e) ? SentryLevel.warning : SentryLevel.error);
     } finally {
       http.close(force: true);
       if (_cancel && state == ModelState.downloading) state = ModelState.none;

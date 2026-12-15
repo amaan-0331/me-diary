@@ -17,7 +17,7 @@ class EntryPage extends StatelessWidget {
 
   final String id;
 
-  static Route<void> route(String id) => diaryRoute((_) => EntryPage(id: id));
+  static Route<void> route(String id) => diaryRoute((_) => EntryPage(id: id), name: '/diary/entry');
 
   Future<void> _more(BuildContext context, Entry e) async {
     final store = DiaryScope.read(context);
@@ -229,6 +229,7 @@ class _PhotoView extends StatelessWidget {
   final String name;
 
   static Route<void> route(String name) => PageRouteBuilder(
+        settings: const RouteSettings(name: '/diary/photo'),
         opaque: false,
         barrierColor: Colors.black,
         pageBuilder: (_, _, _) => DiaryPage(child: _PhotoView(name)),

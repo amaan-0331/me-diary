@@ -28,7 +28,7 @@ class TalkModelsPage extends StatefulWidget {
   /// Once a model is ready, offer to start talking.
   final bool thenTalk;
 
-  static Route<void> route({bool thenTalk = true}) => diaryRoute((_) => TalkModelsPage(thenTalk: thenTalk), name: 'talk-models');
+  static Route<void> route({bool thenTalk = true}) => diaryRoute((_) => TalkModelsPage(thenTalk: thenTalk), name: '/diary/talk/models');
 
   @override
   State<TalkModelsPage> createState() => _TalkModelsPageState();

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../telemetry/telemetry.dart';
 import 'model.dart';
 
 /// Keeps the diary on the phone: one JSON file plus a photos folder, in
@@ -107,13 +108,21 @@ class DiaryStore extends ChangeNotifier {
     _connections.clear();
     settings.clear();
     Map<String, Object?>? json;
+    final start = DateTime.now();
+    var bytes = 0;
+    var fromBackup = false;
     for (final f in [_file, File('${_file.path}.bak')]) {
       if (!f.existsSync()) continue;
       try {
-        json = jsonDecode(await f.readAsString()) as Map<String, Object?>;
+        final text = await f.readAsString();
+        bytes = text.length;
+        json = jsonDecode(text) as Map<String, Object?>;
+        fromBackup = f != _file;
         break;
-      } catch (e) {
+      } catch (e, st) {
         debugPrint('Diary: could not read ${f.path}: $e');
+        // Never the text: only that it couldn't be read, and which file.
+        Telemetry.error(e, st, where: 'diary.read', tags: {'file': f == _file ? 'diary' : 'backup'});
       }
     }
     if (json != null) _read(json);
@@ -124,6 +133,16 @@ class DiaryStore extends ChangeNotifier {
     _sortEntries();
     _loaded = true;
     notifyListeners();
+    if (saves) {
+      Telemetry.record(
+        'Diary: open',
+        'diary.load',
+        start: start,
+        tags: {if (fromBackup) 'from': 'backup'},
+        bytes: {'size': bytes},
+        counts: {'entries': _entries.length, 'people': _people.length, 'photos': _entries.fold<int>(0, (a, e) => a + e.photos.length)},
+      );
+    }
     if (inbox.isNotEmpty && saves) await _keep(inbox);
   }
 
@@ -177,12 +196,19 @@ class DiaryStore extends ChangeNotifier {
   }
 
   Future<void> _write() async {
-    await dir.create(recursive: true);
-    final text = jsonEncode(toJson());
-    final tmp = File('${_file.path}.tmp');
-    await tmp.writeAsString(text, flush: true);
-    if (_file.existsSync()) await _file.copy('${_file.path}.bak');
-    await tmp.rename(_file.path);
+    final took = Stopwatch()..start();
+    try {
+      await dir.create(recursive: true);
+      final text = jsonEncode(toJson());
+      final tmp = File('${_file.path}.tmp');
+      await tmp.writeAsString(text, flush: true);
+      if (_file.existsSync()) await _file.copy('${_file.path}.bak');
+      await tmp.rename(_file.path);
+      Telemetry.timing('diary.save', took.elapsedMilliseconds);
+    } catch (e, st) {
+      Telemetry.error(e, st, where: 'diary.save');
+      rethrow;
+    }
   }
 
   // The quick note's inbox ---------------------------------------------

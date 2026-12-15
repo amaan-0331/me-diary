@@ -29,7 +29,7 @@ class WritePage extends StatefulWidget {
   final String? withPerson;
 
   static Route<void> route({String? entryId, WriteStart start = WriteStart.text, String? withPerson}) =>
-      diaryRoute((_) => WritePage(entryId: entryId, start: start, withPerson: withPerson), sheet: true);
+      diaryRoute((_) => WritePage(entryId: entryId, start: start, withPerson: withPerson), name: '/diary/write', sheet: true);
 
   @override
   State<WritePage> createState() => _WritePageState();

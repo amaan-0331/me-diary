@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../../telemetry/telemetry.dart';
 import 'ai.dart';
 import 'feeling_examples.dart';
 import 'wordpiece.dart';
@@ -49,9 +50,10 @@ class Feelings {
     if (!Ai.instance.ready) return null;
     try {
       return await (_loading ??= _load());
-    } catch (e) {
+    } catch (e, st) {
       debugPrint('Feelings: $e');
       _loading = null;
+      Telemetry.error(e, st, where: 'feelings.load');
       return null;
     }
   }
@@ -104,6 +106,8 @@ class Feelings {
   static String get _query => 'query:';
 
   static Future<Feelings> _load() async {
+    final start = DateTime.now();
+    final before = await Vitals.read();
     final dir = Ai.instance.modelPath;
     final model = '$dir/model.tflite';
     final words = feelingExamples.keys.toList();
@@ -118,6 +122,7 @@ class Feelings {
       final ok = cache.existsSync() && cache.lengthSync() == texts.length * _dims * 4;
       return (tok, ok ? (await cache.readAsBytes()).buffer.asFloat32List() : null);
     });
+    final vocabAt = DateTime.now();
     Float32List all;
     if (kept != null) {
       all = kept;
@@ -137,6 +142,18 @@ class Feelings {
       for (final w in words) w: [for (var k = 0; k < feelingExamples[w]!.length; k++) at(i++)],
     };
     final plain = [for (var k = 0; k < plainExamples.length; k++) at(i++)];
+    final after = await Vitals.read(pss: true);
+    final took = DateTime.now().difference(start).inMilliseconds;
+    Telemetry.record(
+      'Feelings: load',
+      'ai.feelings.load',
+      start: start,
+      tags: {'examples': kept != null ? 'kept' : 'worked out'},
+      ms: {'vocabulary': vocabAt.difference(start).inMilliseconds, 'examples': DateTime.now().difference(vocabAt).inMilliseconds},
+      bytes: {'app.memory.added': after.rss - before.rss},
+      vitals: after,
+      summary: 'Ready in $took ms${kept != null ? '' : ' (first time: examples worked out)'}',
+    );
     return Feelings._(tok, model, examples, plain);
   }
 
@@ -169,7 +186,9 @@ class Feelings {
   Future<List<String>> suggest(String text) async {
     if (!enough(text)) return const [];
     _warmed = DateTime.now();
+    final took = Stopwatch()..start();
     final v = (await _embed(_model, [ids(text)])).single;
+    Telemetry.timing('ai.feelings.run', took.elapsedMilliseconds);
     double near(List<Float32List> xs) => xs.fold(-1, (best, x) => _dot(x, v) > best ? _dot(x, v) : best);
     return choose({for (final e in _examples.entries) e.key: near(e.value)}, near(_plain));
   }
