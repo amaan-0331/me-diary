@@ -10,6 +10,7 @@ import 'model.dart';
 import 'person_page.dart';
 import 'sheets.dart';
 import 'store.dart';
+import 'suggestion_row.dart';
 import 'theme.dart';
 import 'when_sheet.dart';
 import 'widgets.dart';
@@ -42,7 +43,7 @@ class _WritePageState extends State<WritePage> {
   late final bool _isNew;
   late final TextEditingController _text;
   final _focus = FocusNode();
-  Timer? _debounce;
+  Timer? _debounce, _suggestSoon;
   _Saved _saved = _Saved.nothing;
   bool _inStore = false;
   bool _closed = false;
@@ -58,6 +59,7 @@ class _WritePageState extends State<WritePage> {
         existing?.copy() ??
         Entry(id: DiaryStore.newId(), date: FuzzyDate.of(now), minute: now.hour * 60 + now.minute, written: now, people: [?widget.withPerson]);
     _inStore = !_isNew;
+    _hints.dateSet = !_isNew || widget.start == WriteStart.memory;
     _text = TextEditingController(text: _e.text)..addListener(_onText);
     // A new entry about now gets the weather and place. Only a plain new
     // entry asks for the permission; the others open a picker straight away.
@@ -109,6 +111,17 @@ class _WritePageState extends State<WritePage> {
     if (_e.text == _text.text) return;
     _e.text = _text.text;
     _changed();
+    _suggestSoon?.cancel();
+    _suggestSoon = Timer(const Duration(milliseconds: 300), _suggest);
+  }
+
+  // Suggestions -----------------------------------------------------------
+
+  final _hints = Suggestions();
+
+  void _suggest() {
+    if (!mounted || _closed) return;
+    setState(() => _hints.read(_store, _e.text));
   }
 
   void _changed() {
@@ -165,6 +178,7 @@ class _WritePageState extends State<WritePage> {
   void dispose() {
     if (!_closed) scheduleMicrotask(_commit);
     _debounce?.cancel();
+    _suggestSoon?.cancel();
     _text.dispose();
     _focus.dispose();
     super.dispose();
@@ -177,6 +191,12 @@ class _WritePageState extends State<WritePage> {
     final pick = await pickWhen(context, initial: _e.date, secondaryValue: FuzzyDate.of(now));
     final d = pick?.date;
     if (d == null || !mounted) return;
+    _hints.dateSet = true;
+    _setDate(d);
+  }
+
+  void _setDate(FuzzyDate d) {
+    final now = DateTime.now();
     setState(() {
       final wasToday = _isToday;
       _e.date = d;
@@ -390,7 +410,10 @@ class _WritePageState extends State<WritePage> {
                             p,
                             onTap: () => Navigator.push(context, PersonPage.route(p.id)),
                             onRemove: () {
-                              setState(() => _e.people.remove(p.id));
+                              setState(() {
+                                _e.people.remove(p.id);
+                                _hints.removed(p.id);
+                              });
                               _changed();
                             },
                           ),
@@ -417,34 +440,52 @@ class _WritePageState extends State<WritePage> {
                   border: Border(top: BorderSide(color: Tone.rule)),
                 ),
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                child: Row(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    RoundButton(icon: FluentIcons.camera_24_regular, label: 'Add photo', color: Tone.soft, size: 48, onTap: _addPhotos),
-                    RoundButton(icon: FluentIcons.person_add_24_regular, label: 'Tag someone', color: Tone.soft, size: 48, onTap: _pickPeople),
-                    RoundButton(icon: FluentIcons.emoji_24_regular, label: 'How did it feel', color: Tone.soft, size: 48, onTap: _pickFeeling),
-                    RoundButton(icon: FluentIcons.location_24_regular, label: 'Place', color: Tone.soft, size: 48, onTap: _pickPlace),
-                    const Spacer(),
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 200),
-                      child: switch (_saved) {
-                        _Saved.nothing => const SizedBox.shrink(),
-                        _Saved.saving => Padding(
-                          key: const ValueKey('saving'),
-                          padding: const EdgeInsets.only(right: 8),
-                          child: Text('Saving…', style: Txt.sans(13, color: Tone.faint)),
-                        ),
-                        _Saved.saved => Padding(
-                          key: const ValueKey('saved'),
-                          padding: const EdgeInsets.only(right: 8),
-                          child: Row(
-                            children: [
-                              const Icon(FluentIcons.checkmark_16_regular, size: 16, color: Tone.faint),
-                              const SizedBox(width: 6),
-                              Text('Saved', style: Txt.sans(13, color: Tone.faint)),
-                            ],
-                          ),
-                        ),
+                    SuggestionRow(
+                      date: _hints.date(_e),
+                      people: _hints.people(_store, _e),
+                      onDate: (d) {
+                        _hints.dateSet = true;
+                        _setDate(d);
                       },
+                      onPerson: (p) {
+                        setState(() => _e.people.add(p.id));
+                        _changed();
+                      },
+                      onNotNow: () => setState(() => _hints.notNow(_store, _e)),
+                    ),
+                    Row(
+                      children: [
+                        RoundButton(icon: FluentIcons.camera_24_regular, label: 'Add photo', color: Tone.soft, size: 48, onTap: _addPhotos),
+                        RoundButton(icon: FluentIcons.person_add_24_regular, label: 'Tag someone', color: Tone.soft, size: 48, onTap: _pickPeople),
+                        RoundButton(icon: FluentIcons.emoji_24_regular, label: 'How did it feel', color: Tone.soft, size: 48, onTap: _pickFeeling),
+                        RoundButton(icon: FluentIcons.location_24_regular, label: 'Place', color: Tone.soft, size: 48, onTap: _pickPlace),
+                        const Spacer(),
+                        AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 200),
+                          child: switch (_saved) {
+                            _Saved.nothing => const SizedBox.shrink(),
+                            _Saved.saving => Padding(
+                              key: const ValueKey('saving'),
+                              padding: const EdgeInsets.only(right: 8),
+                              child: Text('Saving…', style: Txt.sans(13, color: Tone.faint)),
+                            ),
+                            _Saved.saved => Padding(
+                              key: const ValueKey('saved'),
+                              padding: const EdgeInsets.only(right: 8),
+                              child: Row(
+                                children: [
+                                  const Icon(FluentIcons.checkmark_16_regular, size: 16, color: Tone.faint),
+                                  const SizedBox(width: 6),
+                                  Text('Saved', style: Txt.sans(13, color: Tone.faint)),
+                                ],
+                              ),
+                            ),
+                          },
+                        ),
+                      ],
                     ),
                   ],
                 ),

@@ -10,6 +10,7 @@ import 'here.dart';
 import 'model.dart';
 import 'sheets.dart';
 import 'store.dart';
+import 'suggestion_row.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -78,6 +79,8 @@ class _QuickNotePageState extends State<QuickNotePage> with SingleTickerProvider
   late final _life = AppLifecycleListener(onHide: _keepDraft);
   bool _closing = false;
   bool _focusedOnce = false;
+  final _hints = Suggestions();
+  Timer? _suggestSoon;
 
   @override
   void initState() {
@@ -88,6 +91,10 @@ class _QuickNotePageState extends State<QuickNotePage> with SingleTickerProvider
       final was = _e.isEmpty;
       _e.text = _text.text;
       if (was != _e.isEmpty) setState(() {});
+      _suggestSoon?.cancel();
+      _suggestSoon = Timer(const Duration(milliseconds: 300), () {
+        if (mounted && !_closing) setState(() => _hints.read(_store, _e.text));
+      });
     });
     _known; // Everyone there before this note, so the ones added for it stand out.
     _life;
@@ -99,7 +106,8 @@ class _QuickNotePageState extends State<QuickNotePage> with SingleTickerProvider
   /// The weather and place where you are, as on the write page.
   Future<void> _fillHere() async {
     final here = await Here.now(ask: true);
-    if (!mounted || _closing) return;
+    // Moved to another day meanwhile: today's weather isn't that day's.
+    if (!mounted || _closing || !_isToday) return;
     setState(() {
       _e.weather = here.weather;
       if (!_placeTouched && here.place != null) _e.place = here.place;
@@ -108,9 +116,25 @@ class _QuickNotePageState extends State<QuickNotePage> with SingleTickerProvider
 
   bool _placeTouched = false;
 
+  bool get _isToday => _e.date.sameDay(DateTime.now());
+
+  /// A suggested day: not now, so no time, and today's weather and place
+  /// (unless you chose the place) don't belong to it.
+  void _setDate(FuzzyDate d) {
+    _hints.dateSet = true;
+    setState(() {
+      _e
+        ..date = d
+        ..minute = null
+        ..weather = null;
+      if (!_placeTouched) _e.place = null;
+    });
+  }
+
   @override
   void dispose() {
     _channel.setMethodCallHandler(null);
+    _suggestSoon?.cancel();
     _life.dispose();
     _show.dispose();
     _text.dispose();
@@ -219,7 +243,9 @@ class _QuickNotePageState extends State<QuickNotePage> with SingleTickerProvider
     final bottom = math.max(mq.viewInsets.bottom, mq.viewPadding.bottom);
     final curve = CurvedAnimation(parent: _show, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
     final people = _e.people.map(_store.person).whereType<Person>().toList();
-    final when = 'Today · ${clock(context, _e.minute!)}${_e.weather == null ? '' : ' · ${_e.weather!.label()}'}';
+    final when = _e.minute == null
+        ? relativeDay(_e.date)
+        : 'Today · ${clock(context, _e.minute!)}${_e.weather == null ? '' : ' · ${_e.weather!.label()}'}';
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent, systemNavigationBarColor: Colors.transparent),
       child: PopScope(
@@ -313,7 +339,10 @@ class _QuickNotePageState extends State<QuickNotePage> with SingleTickerProvider
                                           PersonChip(
                                             p,
                                             onTap: _pickPeople,
-                                            onRemove: () => setState(() => _e.people.remove(p.id)),
+                                            onRemove: () => setState(() {
+                                              _e.people.remove(p.id);
+                                              _hints.removed(p.id);
+                                            }),
                                           ),
                                         if (_e.feeling != null)
                                           InfoChip(
@@ -343,14 +372,29 @@ class _QuickNotePageState extends State<QuickNotePage> with SingleTickerProvider
                           Container(
                             decoration: const BoxDecoration(border: Border(top: BorderSide(color: Tone.rule))),
                             padding: const EdgeInsets.fromLTRB(10, 6, 14, 6),
-                            child: Row(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                RoundButton(icon: FluentIcons.camera_24_regular, label: 'Add photo', color: Tone.soft, onTap: _addPhotos),
-                                RoundButton(icon: FluentIcons.person_add_24_regular, label: 'Tag someone', color: Tone.soft, onTap: _pickPeople),
-                                RoundButton(icon: FluentIcons.emoji_24_regular, label: 'How did it feel', color: Tone.soft, onTap: _pickFeeling),
-                                RoundButton(icon: FluentIcons.location_24_regular, label: 'Place', color: Tone.soft, onTap: _pickPlace),
-                                const Spacer(),
-                                _SaveButton(on: !_e.isEmpty, onTap: _close),
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: SuggestionRow(
+                                    date: _hints.date(_e),
+                                    people: _hints.people(_store, _e),
+                                    onDate: _setDate,
+                                    onPerson: (p) => setState(() => _e.people.add(p.id)),
+                                    onNotNow: () => setState(() => _hints.notNow(_store, _e)),
+                                  ),
+                                ),
+                                Row(
+                                  children: [
+                                    RoundButton(icon: FluentIcons.camera_24_regular, label: 'Add photo', color: Tone.soft, onTap: _addPhotos),
+                                    RoundButton(icon: FluentIcons.person_add_24_regular, label: 'Tag someone', color: Tone.soft, onTap: _pickPeople),
+                                    RoundButton(icon: FluentIcons.emoji_24_regular, label: 'How did it feel', color: Tone.soft, onTap: _pickFeeling),
+                                    RoundButton(icon: FluentIcons.location_24_regular, label: 'Place', color: Tone.soft, onTap: _pickPlace),
+                                    const Spacer(),
+                                    _SaveButton(on: !_e.isEmpty, onTap: _close),
+                                  ],
+                                ),
                               ],
                             ),
                           ),

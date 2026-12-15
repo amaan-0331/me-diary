@@ -1,6 +1,10 @@
 // A new entry's weather and place (here.dart), with the phone's side
 // (Here.kt, "me/here") and Open-Meteo stood in for.
+import 'dart:io';
+import 'dart:ui' as ui;
+
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -230,6 +234,41 @@ void main() {
       expect(calls.first.arguments, {'ask': true});
       expect(find.textContaining('· 24° · Partly cloudy'), findsOneWidget);
       expect(find.text('Dubai'), findsOneWidget);
+    });
+
+    testWidgets('the quick note suggests who and when too', (t) async {
+      phone(t);
+      await app(t);
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('me/quick'), (call) async => null);
+      addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('me/quick'), null));
+      final shot = GlobalKey();
+      nav.currentState!.push(MaterialPageRoute<void>(builder: (_) => RepaintBoundary(key: shot, child: const QuickNotePage())));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 600));
+      await t.enterText(find.byType(TextField), 'Yesterday my sister came by with Zara');
+      await t.pump(const Duration(milliseconds: 400));
+      await t.pump(const Duration(milliseconds: 300));
+      expect(find.text('Aisha'), findsOneWidget);
+      expect(find.text('Zara'), findsOneWidget);
+      expect(find.byIcon(FluentIcons.calendar_ltr_20_regular), findsOneWidget);
+      final out = Platform.environment['SHOTS'];
+      if (out != null) {
+        await t.runAsync(() async {
+          final b = shot.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+          final png = await (await b.toImage(pixelRatio: 2)).toByteData(format: ui.ImageByteFormat.png);
+          File('$out/quick-note-suggestions.png').writeAsBytesSync(png!.buffer.asUint8List());
+        });
+      }
+
+      // Another day: no time, and today's weather and place go with it.
+      await t.tap(find.byIcon(FluentIcons.calendar_ltr_20_regular));
+      await t.tap(find.text('Aisha'));
+      await t.pump(const Duration(milliseconds: 300));
+      expect(find.text('Yesterday'), findsOneWidget);
+      expect(find.textContaining('Partly cloudy'), findsNothing);
+      expect(find.text('Dubai'), findsNothing);
+      expect(find.widgetWithText(PersonChip, 'Aisha'), findsOneWidget);
+      expect(find.byIcon(FluentIcons.calendar_ltr_20_regular), findsNothing);
     });
   });
 }

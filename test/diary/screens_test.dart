@@ -14,6 +14,7 @@ import 'package:me_diary/diary/model.dart';
 import 'package:me_diary/diary/person_page.dart';
 import 'package:me_diary/diary/settings_page.dart';
 import 'package:me_diary/diary/store.dart';
+import 'package:me_diary/diary/widgets.dart';
 import 'package:me_diary/diary/write_page.dart';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -355,6 +356,46 @@ void main() {
     await open(t, PersonPage.route(id('Sam')));
     await _shot(t, '32-person-sam');
     await close();
+  });
+
+  testWidgets('the words suggest who and when; a tap adds them', (t) async {
+    await app(t);
+    await open(t, WritePage.route());
+    await t.enterText(find.byType(TextField).first, 'Yesterday my sister and Zara came over. Mum sent biryani.');
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pump(const Duration(milliseconds: 300));
+    await _shot(t, '21c-suggestions');
+    expect(find.text('Aisha'), findsOneWidget);
+    expect(find.text('Zara'), findsOneWidget);
+    // Mum is further along.
+    await t.drag(find.text('Zara'), const Offset(-300, 0));
+    await t.pump();
+    expect(find.text('Mom'), findsOneWidget);
+    expect(find.text('Dad'), findsNothing, reason: 'Mum is Mom, not Dad');
+    await t.drag(find.text('Mom'), const Offset(300, 0));
+    await t.pump();
+    expect(find.byIcon(FluentIcons.calendar_ltr_20_regular), findsOneWidget);
+
+    // A tap puts them on the entry, and the suggestion goes.
+    await t.tap(find.text('Aisha'));
+    await t.tap(find.byIcon(FluentIcons.calendar_ltr_20_regular));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.byIcon(FluentIcons.calendar_ltr_20_regular), findsNothing);
+    expect(find.widgetWithText(PersonChip, 'Aisha'), findsOneWidget);
+    expect(find.widgetWithText(Pill, 'Yesterday'), findsOneWidget, reason: 'the date at the top');
+    await _shot(t, '21d-suggestions-taken');
+
+    // Not now: the rest go, and stay gone while you write.
+    await t.tap(find.byIcon(FluentIcons.dismiss_16_regular));
+    await t.pump(const Duration(milliseconds: 300));
+    await t.enterText(find.byType(TextField).first, 'Yesterday my sister and Zara came over. Mum sent biryani. Lovely.');
+    await t.pump(const Duration(milliseconds: 700));
+    expect(find.text('Zara'), findsNothing);
+    nav.currentState!.pop();
+    await t.pumpAndSettle();
+    final e = store.entries.firstWhere((e) => e.text.endsWith('Lovely.'));
+    expect(e.people, [id('Aisha')]);
+    expect(e.date, FuzzyDate.of(DateTime.now().subtract(const Duration(days: 1))));
   });
 
   testWidgets('the feeling sheet: start from a word, add your own', (t) async {
