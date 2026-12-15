@@ -127,7 +127,7 @@ class _WritePageState extends State<WritePage> {
   }
 
   Future<void> _feel() async {
-    if (await _hints.feel(_e.text) && mounted && !_closed) setState(() {});
+    if (await _hints.feel(_e.text, _e) && mounted && !_closed) setState(() {});
   }
 
   void _setFeeling(Feeling? f) {

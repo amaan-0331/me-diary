@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
@@ -71,23 +72,55 @@ class Feelings {
     }
   }
 
+  static DateTime? _warmed;
+
+  /// As you start writing: loads what suggestions need, here and in the
+  /// native model, so the first one comes quickly. Again after the native
+  /// side has let the model go (Ai.kt, a minute unused).
+  static Future<void> warm() async {
+    final now = DateTime.now();
+    if (_warmed != null && now.difference(_warmed!) < const Duration(seconds: 50)) return;
+    final f = await get();
+    if (f == null) return;
+    _warmed = now;
+    try {
+      await _channel.invokeMethod<void>('warm', {'model': f._model});
+    } catch (e) {
+      debugPrint('Feelings: $e');
+    }
+  }
+
+  /// Whether [text] has enough words to read a feeling from.
+  static bool enough(String text) => RegExp(r'[\p{L}\p{N}]+', unicode: true).allMatches(text).length >= minWords;
+
   /// After the model is removed.
-  static void forget() => _loading = null;
+  static void forget() {
+    _loading = null;
+    _warmed = null;
+    // Let go of the native model too, not a minute later.
+    _channel.invokeMethod<void>('close').catchError((_) {});
+  }
 
   static String get _query => 'query:';
 
   static Future<Feelings> _load() async {
     final dir = Ai.instance.modelPath;
-    final tok = WordPiece.parse(await File('$dir/vocab.txt').readAsString());
     final model = '$dir/model.tflite';
     final words = feelingExamples.keys.toList();
     final texts = [for (final w in words) ...feelingExamples[w]!, ...plainExamples];
     // Worked out once per set of examples; a change to them works them out again.
     final key = sha1.convert(utf8.encode([model, ...texts].join('\n'))).toString().substring(0, 12);
     final cache = File('$dir/examples-$key.bin');
+    // Reading the vocabulary takes a moment: off the UI thread, so typing
+    // doesn't stutter. What it makes moves back without being copied.
+    final (tok, kept) = await Isolate.run(() async {
+      final tok = WordPiece.parse(await File('$dir/vocab.txt').readAsString());
+      final ok = cache.existsSync() && cache.lengthSync() == texts.length * _dims * 4;
+      return (tok, ok ? (await cache.readAsBytes()).buffer.asFloat32List() : null);
+    });
     Float32List all;
-    if (cache.existsSync() && cache.lengthSync() == texts.length * _dims * 4) {
-      all = (await cache.readAsBytes()).buffer.asFloat32List();
+    if (kept != null) {
+      all = kept;
     } else {
       final vectors = await _embed(model, [for (final t in texts) tok.encode('$_query $t')]);
       all = Float32List(texts.length * _dims);
@@ -134,7 +167,8 @@ class Feelings {
   /// Up to two feeling words for how [text] reads, best first: none when
   /// it's too short to tell or reads plain.
   Future<List<String>> suggest(String text) async {
-    if (RegExp(r'[\p{L}\p{N}]+', unicode: true).allMatches(text).length < minWords) return const [];
+    if (!enough(text)) return const [];
+    _warmed = DateTime.now();
     final v = (await _embed(_model, [ids(text)])).single;
     double near(List<Float32List> xs) => xs.fold(-1, (best, x) => _dot(x, v) > best ? _dot(x, v) : best);
     return choose({for (final e in _examples.entries) e.key: near(e.value)}, near(_plain));

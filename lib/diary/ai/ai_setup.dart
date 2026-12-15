@@ -66,7 +66,8 @@ class _FloatingState extends State<_Floating> with SingleTickerProviderStateMixi
     container: true,
     child: AnimatedBuilder(
       animation: _lap,
-      builder: (context, child) => CustomPaint(painter: _Edge(_lap.value), child: child),
+      // Its own layer, so the light going round repaints only the banner.
+      builder: (context, child) => RepaintBoundary(child: CustomPaint(painter: _Edge(_lap.value), child: child)),
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(

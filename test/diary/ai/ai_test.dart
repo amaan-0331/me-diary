@@ -243,7 +243,8 @@ void main() {
     test('Suggestions offers them until on the entry or waved away', () async {
       final s = Suggestions();
       final e = Entry(id: 'e', date: FuzzyDate.of(DateTime(2026)), written: DateTime(2026), text: 'So proud of what I achieved');
-      expect(await s.feel(e.text), isTrue);
+      expect(await s.feel(e.text, e), isTrue);
+      expect(await s.feel(e.text, e), isFalse, reason: 'the same text is not read again');
       expect(s.feelings(e).first, 'Proud');
 
       e.feeling = Suggestions.withWord(e.feeling, 'Proud');

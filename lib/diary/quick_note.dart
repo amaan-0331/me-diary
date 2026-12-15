@@ -97,7 +97,7 @@ class _QuickNotePageState extends State<QuickNotePage> with SingleTickerProvider
       });
       _feelSoon?.cancel();
       _feelSoon = Timer(const Duration(milliseconds: 800), () async {
-        if (await _hints.feel(_e.text) && mounted && !_closing) setState(() {});
+        if (await _hints.feel(_e.text, _e) && mounted && !_closing) setState(() {});
       });
     });
     _known; // Everyone there before this note, so the ones added for it stand out.

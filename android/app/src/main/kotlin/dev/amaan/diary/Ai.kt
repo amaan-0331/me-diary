@@ -28,6 +28,18 @@ object Ai {
     private const val SHORT = 32
     private const val LONG = 128
 
+    /**
+     * A loaded model holds about 70 MB (LiteRT's working copy of its weights), so it's let go
+     * after a minute unused, and loaded again (a few hundred ms) when next needed.
+     */
+    private const val IDLE_MS = 60_000L
+    private val release = Runnable { worker.execute { close() } }
+
+    private fun used() {
+        main.removeCallbacks(release)
+        main.postDelayed(release, IDLE_MS)
+    }
+
     fun attach(messenger: BinaryMessenger) {
         MethodChannel(messenger, "me/ai").setMethodCallHandler { call, result ->
             when (call.method) {
@@ -35,6 +47,12 @@ object Ai {
                 "embed" -> run(result) {
                     @Suppress("UNCHECKED_CAST")
                     embed(call.argument<String>("model")!!, call.argument<List<IntArray>>("ids")!!)
+                }
+                // Loads the model and runs it once, as you start typing, so the first suggestion
+                // doesn't wait for it.
+                "warm" -> run(result) {
+                    embed(call.argument<String>("model")!!, listOf(intArrayOf(101, 102)))
+                    null
                 }
                 // Whether LiteRT came with the app for this processor: asked before downloading.
                 "supported" -> result.success(Build.SUPPORTED_ABIS.any { it == "arm64-v8a" || it == "armeabi-v7a" })
@@ -69,6 +87,7 @@ object Ai {
     }
 
     private fun embed(model: String, texts: List<IntArray>): List<FloatArray> {
+        main.post { used() }
         val m = open(model)
         return texts.map { ids ->
             val n = if (ids.size <= SHORT) SHORT else LONG

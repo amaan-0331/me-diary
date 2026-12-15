@@ -23,6 +23,7 @@ class Suggestions {
   List<String> _mentioned = const [];
   DateHint? _said;
   List<String> _felt = const [];
+  String? _feltFor;
   int _feeling = 0;
 
   /// Waved away, for as long as the page is open: `p:<id>`, `d:<date>`,
@@ -32,6 +33,8 @@ class Suggestions {
   void read(DiaryStore s, String text) {
     _mentioned = peopleIn(s, text);
     _said = dateSet ? null : dateIn(text, DateTime.now(), born: s.you.since);
+    // Writing has started: get the feelings model ready meanwhile.
+    if (text.trim().isNotEmpty) Feelings.warm();
   }
 
   List<Person> people(DiaryStore s, Entry e) => [
@@ -47,9 +50,18 @@ class Suggestions {
 
   /// How [text] reads, when the feelings model is on this phone: true when
   /// that changes what to offer. Slower than [read], so called less often;
-  /// an older call finishing late is dropped.
-  Future<bool> feel(String text) async {
+  /// an older call finishing late is dropped. Not run when it can't change
+  /// anything: the same text again, too few words, or no room on [e] for
+  /// another word.
+  Future<bool> feel(String text, Entry e) async {
     final n = ++_feeling;
+    if (text == _feltFor || (e.feeling?.words.length ?? 0) >= Feeling.maxWords) return false;
+    if (!Feelings.enough(text)) {
+      _feltFor = text;
+      if (_felt.isEmpty) return false;
+      _felt = const [];
+      return true;
+    }
     final model = await Feelings.get();
     if (model == null) return false;
     List<String> words;
@@ -59,7 +71,9 @@ class Suggestions {
       debugPrint('Feelings: $e');
       return false;
     }
-    if (n != _feeling || listEquals(words, _felt)) return false;
+    if (n != _feeling) return false;
+    _feltFor = text;
+    if (listEquals(words, _felt)) return false;
     _felt = words;
     return true;
   }
