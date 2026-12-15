@@ -9,12 +9,14 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 import 'package:shorebird_code_push/shorebird_code_push.dart';
 
+import 'frames.dart';
 import 'health_log.dart';
 import 'scrub.dart';
 import 'vitals.dart';
 
 export 'package:sentry_flutter/sentry_flutter.dart' show SentryLevel;
 
+export 'frames.dart' show Frames, FrameStats;
 export 'health_log.dart' show HealthLog;
 export 'vitals.dart' show Vitals;
 
@@ -268,11 +270,13 @@ abstract final class Telemetry {
     Vitals? vitals,
     bool ok = true,
     String? summary,
+    String? on,
   }) {
+    final where = on ?? screen;
     if (summary != null) HealthLog.instance.add(op.startsWith('ai') ? 'ai' : 'slow', name, summary);
-    if (vitals != null) HealthLog.instance.sawMemory(screen, vitals.rss);
+    if (vitals != null) HealthLog.instance.sawMemory(where, vitals.rss);
     if (!sending) return;
-    final all = {...tags, 'screen': screen, if (vitals?.thermal != null) 'thermal': vitals!.thermalName, if (vitals?.powerSave ?? false) 'power_save': 'on'};
+    final all = {...tags, 'screen': where, if (vitals?.thermal != null) 'thermal': vitals!.thermalName, if (vitals?.powerSave ?? false) 'power_save': 'on'};
     // Sentry reads times as UTC: a local time would land hours off (and in the future east of
     // Greenwich, where nothing shows it).
     final t = Sentry.startTransaction(name, op, startTimestamp: start.toUtc(), bindToScope: false);
@@ -349,6 +353,8 @@ abstract final class Telemetry {
     screen = name;
     HealthLog.instance.screen = name;
     if (!_started) return;
+    // Its first frames are often late as it's built: a hitch then says so.
+    Frames.instance.pulse('screen.opening', const Duration(milliseconds: 700));
     // Once it's drawn and settled.
     Future<void>.delayed(const Duration(milliseconds: 1200), () {
       if (screen == name) _sample();
@@ -360,10 +366,78 @@ abstract final class Telemetry {
 
   static void _watch() {
     _sampler ??= Timer.periodic(const Duration(seconds: 30), (_) {
+      _frames();
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) _sample();
     });
+    Frames.instance
+      ..onHitch = _hitch
+      ..start();
     WidgetsBinding.instance.addObserver(_Pressure());
   }
+
+  /// Something that may slow the screen has begun (an AI reply, a model
+  /// loading): call what this returns when it's over. A hitch meanwhile says
+  /// it happened during it.
+  static void Function() busy(String what) => Frames.instance.busy(what);
+
+  /// A key pressed in a text box: only when, never which.
+  static void typed() => Frames.instance.typed();
+
+  /// Waits for the frames drawn up to now to be counted (they come a second
+  /// or so late), when the app's running; at once in tests.
+  static Future<void> framesIn() => _started ? Future<void>.delayed(const Duration(milliseconds: 1200)) : Future<void>.value();
+
+  static var _hitches = 0;
+  static var _framesFrom = DateTime.now();
+
+  /// Smoothness by screen, every 30 seconds: frames drawn, late and frozen.
+  static void _frames() {
+    final now = DateTime.now();
+    final s = Frames.instance.between(_framesFrom, now);
+    _framesFrom = now;
+    if (!sending || s.frames == 0) return;
+    final at = {'screen': SentryAttribute.string(screen)};
+    Sentry.metrics.count('ui.frames', s.frames, attributes: at);
+    Sentry.metrics.count('ui.frames.late', s.late, attributes: at);
+    Sentry.metrics.count('ui.frames.frozen', s.frozen, attributes: at);
+    Sentry.metrics.distribution('ui.frame.worst', s.worstMs, unit: SentryMetricUnit.millisecond, attributes: at);
+  }
+
+  /// The screen stuttered: what was going on, and whether building or
+  /// drawing was slow. The first 20 in a run.
+  static void _hitch(Hitch h) {
+    if (++_hitches > 20) return;
+    final f = h.frames;
+    final doing = (h.doing.toList()..sort());
+    final during = doing.isEmpty ? 'nothing' : doing.join(',');
+    final where = screen;
+    if (sending) {
+      Sentry.addBreadcrumb(Breadcrumb(category: 'ui.hitch', message: 'Hitch: ${f.worstMs.round()} ms ${f.cause}', data: {'during': during}));
+    }
+    record(
+      'Hitch',
+      'ui.hitch',
+      start: h.from,
+      end: h.to,
+      on: where,
+      tags: {'during': during, 'cause': f.cause, for (final d in doing) 'during.$d': 'yes'},
+      ms: f.ms,
+      counts: f.counts,
+      summary:
+          'On ${_said(where)} · ${doing.isEmpty ? 'nothing else going on' : 'while ${doing.map(_doingSaid).join(', ')}'} · worst frame ${f.worstMs.round()} ms (${f.cause}) · ${f.late} late',
+    );
+  }
+
+  static String _said(String screen) => screen.replaceFirst('/diary/', '');
+  static String _doingSaid(String d) => switch (d) {
+    'ai.reply' => 'the AI was writing',
+    'ai.load' => 'the AI was loading',
+    'ai.restart' => 'the AI was reading the talk again',
+    'ai.feelings' => 'feelings were being read',
+    'typing' => 'you were typing',
+    'screen.opening' => 'a screen was opening',
+    _ => d,
+  };
 
   /// Memory now, by screen: on the Health page, and as metrics.
   static Future<void> _sample() async {

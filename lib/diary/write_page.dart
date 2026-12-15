@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../telemetry/telemetry.dart';
 import 'entry_page.dart';
 import 'feeling.dart';
 import 'here.dart';
@@ -109,6 +110,7 @@ class _WritePageState extends State<WritePage> {
 
   void _onText() {
     if (_e.text == _text.text) return;
+    if (_text.text.length > _e.text.length) Telemetry.typed();
     _e.text = _text.text;
     _changed();
     _suggestSoon?.cancel();

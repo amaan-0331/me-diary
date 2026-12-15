@@ -122,6 +122,7 @@ class TalkController extends ChangeNotifier {
     final model = TalkAi.instance.usable?.id ?? 'unknown';
     final start = DateTime.now();
     final before = Vitals.read(pss: true);
+    final loading = Telemetry.busy('ai.load');
     try {
       final l = await backend.load(path, mtp: TalkAi.instance.usable?.mtp ?? false);
       if (l != null) loaded = l;
@@ -135,6 +136,8 @@ class TalkController extends ChangeNotifier {
       error = '$e';
       phase = TalkPhase.failed;
       Telemetry.error(e, st, where: 'talk.load', tags: {'model': model});
+    } finally {
+      loading();
     }
     _notify();
   }
@@ -144,6 +147,8 @@ class TalkController extends ChangeNotifier {
   Future<void> _reportLoad(String model, DateTime start, DateTime loadedAt, DateTime readyAt, Future<Vitals> before) async {
     final b = await before;
     final a = await Vitals.read(pss: true);
+    await Telemetry.framesIn();
+    final f = Frames.instance.between(start, readyAt);
     final l = loaded;
     final mode = l?.mode ?? 'unknown';
     Telemetry.record(
@@ -151,11 +156,23 @@ class TalkController extends ChangeNotifier {
       'ai.talk.load',
       start: start,
       end: readyAt,
-      tags: {'model': model, 'mode': mode, if (l != null && l.threads > 0) 'threads': '${l.threads}', 'warm': l == null || l.ms == 0 ? 'yes' : 'no'},
-      ms: {'load': l?.ms, 'wait': loadedAt.difference(start).inMilliseconds, 'prefill': readyAt.difference(loadedAt).inMilliseconds},
-      bytes: {'app.memory.before': b.rss, 'app.memory.added': a.rss - b.rss, if (a.pss != null && b.pss != null) 'app.memory.pss.added': a.pss! - b.pss!, 'phone.memory.free.before': b.phoneFree},
+      tags: {
+        'model': model,
+        'mode': mode,
+        if (l != null && l.threads > 0) 'threads': '${l.threads}',
+        'warm': l == null || l.ms == 0 ? 'yes' : 'no',
+        'frames.cause': f.cause,
+      },
+      ms: {'load': l?.ms, 'wait': loadedAt.difference(start).inMilliseconds, 'prefill': readyAt.difference(loadedAt).inMilliseconds, ...f.ms},
+      counts: f.counts,
+      bytes: {
+        'app.memory.before': b.rss,
+        'app.memory.added': a.rss - b.rss,
+        if (a.pss != null && b.pss != null) 'app.memory.pss.added': a.pss! - b.pss!,
+        'phone.memory.free.before': b.phoneFree,
+      },
       vitals: a,
-      summary: '$model on ${mode.toUpperCase()} · loaded in ${l?.ms ?? 0} ms · app memory ${_mb(b.rss)} → ${_mb(a.rss)}',
+      summary: '$model on ${mode.toUpperCase()} · loaded in ${l?.ms ?? 0} ms · app memory ${_mb(b.rss)} → ${_mb(a.rss)} · ${_late(f)}',
     );
   }
 
@@ -163,6 +180,8 @@ class TalkController extends ChangeNotifier {
   /// memory after. Never what was said.
   Future<void> _reportReply(ReplyStats? s, String outcome, DateTime start, DateTime end) async {
     final v = await Vitals.read(pss: true);
+    await Telemetry.framesIn();
+    final f = Frames.instance.between(start, end);
     final model = TalkAi.instance.usable?.id ?? 'unknown';
     final rate = s?.rate;
     Telemetry.record(
@@ -171,9 +190,10 @@ class TalkController extends ChangeNotifier {
       start: start,
       end: end,
       ok: outcome != 'failed',
-      tags: {'model': model, 'mode': s?.mode ?? loaded?.mode ?? 'unknown', 'outcome': outcome},
-      ms: {'first_word': s?.firstMs, 'writing': s?.ms},
+      tags: {'model': model, 'mode': s?.mode ?? loaded?.mode ?? 'unknown', 'outcome': outcome, 'frames.cause': f.cause, 'typed': f.keys > 0 ? 'yes' : 'no'},
+      ms: {'first_word': s?.firstMs, 'writing': s?.ms, ...f.ms},
       counts: {
+        ...f.counts,
         'tokens.read': s?.read,
         'tokens.written': s?.wrote,
         'tokens_per_second': rate,
@@ -184,11 +204,15 @@ class TalkController extends ChangeNotifier {
       vitals: v,
       summary: s == null
           ? outcome
-          : '${s.mode.toUpperCase()} · first word ${s.firstMs ?? '?'} ms · ${rate?.toStringAsFixed(1) ?? '?'} tok/s · app memory ${_mb(v.rss)}',
+          : '${s.mode.toUpperCase()} · first word ${s.firstMs ?? '?'} ms · ${rate?.toStringAsFixed(1) ?? '?'} tok/s · app memory ${_mb(v.rss)} · ${_late(f)}',
     );
   }
 
   static String _mb(int b) => '${(b / (1 << 20)).round()} MB';
+
+  /// Late frames meanwhile, and what made them late.
+  static String _late(FrameStats f) =>
+      f.frames == 0 ? 'frames not counted' : '${f.late} of ${f.frames} frames late${f.late == 0 ? '' : ' (${f.cause}, worst ${f.worstMs.round()} ms)'}';
 
   int get _size => _system.length + talk.history.fold(0, (a, h) => a + h.$2.length);
 
@@ -211,10 +235,13 @@ class TalkController extends ChangeNotifier {
     final before = _restarting;
     _restarting = () async {
       await before;
+      final reading = Telemetry.busy('ai.restart');
       try {
         await _restart(budget: budget);
       } catch (e) {
         debugPrint('Talk: $e');
+      } finally {
+        reading();
       }
     }();
   }
@@ -276,6 +303,7 @@ class TalkController extends ChangeNotifier {
     var asked = false;
     var outcome = 'ok';
     final sentAt = DateTime.now();
+    final replying = Telemetry.busy('ai.reply');
     int? tokens;
     final done = Completer<void>();
     if (reply.stopped) {
@@ -325,6 +353,7 @@ class TalkController extends ChangeNotifier {
           );
     }
     await done.future;
+    replying();
     if (asked) {
       if (reply.stopped && outcome == 'ok') outcome = 'stopped';
       unawaited(_reportReply(reply.stats, outcome, sentAt, DateTime.now()));
@@ -346,12 +375,15 @@ class TalkController extends ChangeNotifier {
       // and carry on from what was said.
       final path = TalkAi.instance.usablePath;
       _restarting = () async {
+        final loading = Telemetry.busy('ai.load');
         try {
           if (path != null) loaded = await backend.load(path, mtp: TalkAi.instance.usable?.mtp ?? false) ?? loaded;
           await _restart();
         } catch (e, st) {
           debugPrint('Talk: $e');
           Telemetry.error(e, st, where: 'talk.reload', tags: {'model': TalkAi.instance.usable?.id ?? 'unknown'});
+        } finally {
+          loading();
         }
       }();
     } else if (crossed || (reply.stopped && asked)) {

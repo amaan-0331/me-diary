@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../telemetry/telemetry.dart';
 import '../handoff.dart';
 import '../model.dart';
 import '../sky/sky.dart';
@@ -58,6 +59,9 @@ class _TalkPageState extends State<TalkPage> {
   final _input = TextEditingController();
   final _focus = FocusNode();
 
+  /// What's in the box, to tell a key pressed from the cursor moving.
+  var _typed = '';
+
   /// Following the reply down as it's written, unless you've scrolled up.
   var _follow = true;
   var _dragged = false;
@@ -67,7 +71,13 @@ class _TalkPageState extends State<TalkPage> {
   void initState() {
     super.initState();
     _scroll.addListener(() => _sky.at = Offset(0, -_scroll.offset * .6));
-    _input.addListener(() => setState(() {}));
+    _input.addListener(() {
+      if (_input.text != _typed) {
+        if (_input.text.length > _typed.length) Telemetry.typed();
+        _typed = _input.text;
+      }
+      setState(() {});
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) => _begin());
   }
 

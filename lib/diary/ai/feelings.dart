@@ -187,7 +187,13 @@ class Feelings {
     if (!enough(text)) return const [];
     _warmed = DateTime.now();
     final took = Stopwatch()..start();
-    final v = (await _embed(_model, [ids(text)])).single;
+    final feeling = Telemetry.busy('ai.feelings');
+    final Float32List v;
+    try {
+      v = (await _embed(_model, [ids(text)])).single;
+    } finally {
+      feeling();
+    }
     Telemetry.timing('ai.feelings.run', took.elapsedMilliseconds);
     double near(List<Float32List> xs) => xs.fold(-1, (best, x) => _dot(x, v) > best ? _dot(x, v) : best);
     return choose({for (final e in _examples.entries) e.key: near(e.value)}, near(_plain));

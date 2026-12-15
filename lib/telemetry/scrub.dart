@@ -13,6 +13,7 @@ const _keptCrumbs = {
   'navigation',
   'app.lifecycle',
   'ui.lifecycle',
+  'ui.hitch',
   'device.event',
   'device.orientation',
   'system',
