@@ -22,13 +22,36 @@ Future<void> offerUpdates(BuildContext context) async {
 
 /// The update sheet: asks, then shows the download and install (or patch and restart) until
 /// Android takes over. Only Later, Close or the update itself closes it.
-Future<void> showUpdateSheet(BuildContext context) => showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      isDismissible: false,
-      enableDrag: false,
-      builder: (_) => const UpdateSheet(),
-    );
+Future<void> showUpdateSheet(BuildContext context) async {
+  final samsung = await onSamsung();
+  if (!context.mounted) return;
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    isDismissible: false,
+    enableDrag: false,
+    builder: (_) => UpdateSheet(samsung: samsung),
+  );
+}
+
+/// What to say when Android called the install off: what stopped it and what to do about it.
+String stoppedText(InstallStop by, {required bool samsung, String? message}) => switch (by) {
+      InstallStop.cancelled => 'The update was cancelled',
+      InstallStop.autoBlocker =>
+        'Samsung’s Auto Blocker stopped the update. Turn it off in Settings → Security and privacy → Auto Blocker, '
+            'then tap Try again. You can turn it back on after.',
+      InstallStop.playProtect =>
+        'Google Play Protect stopped the update. Tap Try again, and if it asks, tap Scan app.',
+      InstallStop.developerVerification =>
+        'Android couldn’t check who makes Me, so it stopped the update. Check you’re online and try again. '
+            'If it keeps happening, tell whoever gave you Me.',
+      InstallStop.unknown => [
+          'Your phone stopped the update.',
+          if (samsung)
+            'If Auto Blocker is on, turn it off in Settings → Security and privacy → Auto Blocker, then tap Try again.',
+          if (message != null) 'Android says: $message',
+        ].join(' '),
+    };
 
 /// In diary settings while an update is waiting (after "Later"); opens the update sheet.
 class UpdateRow extends StatelessWidget {
@@ -79,7 +102,11 @@ class UpdateRow extends StatelessWidget {
 }
 
 class UpdateSheet extends StatelessWidget {
-  const UpdateSheet({super.key});
+  const UpdateSheet({super.key, this.samsung = false});
+
+  /// On a Samsung, say to turn Auto Blocker off before a new APK: it refuses the install without
+  /// a word, and apps can't read whether it's on.
+  final bool samsung;
 
   @override
   Widget build(BuildContext context) {
@@ -105,22 +132,25 @@ class UpdateSheet extends StatelessWidget {
                   Text(r != null ? 'Me ${r.version}' : 'A quick fix', style: Txt.serif(30, height: 1.2)),
                   const SizedBox(height: 18),
                   if (changes.isNotEmpty)
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 280),
-                      child: SingleChildScrollView(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (final (i, c) in changes.indexed) ...[
-                              // One change is what the title already names; more get their own.
-                              if (changes.length > 1)
-                                Padding(
-                                  padding: EdgeInsets.only(top: i == 0 ? 0 : 8, bottom: 8),
-                                  child: Text('Me ${c.title}'.toUpperCase(), style: Txt.caps(size: 11.5)),
-                                ),
-                              if (c.lines.isEmpty) _Note(fallback) else for (final l in c.lines) _Note(l),
+                    // Gives way on a small screen, so the buttons always fit.
+                    Flexible(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 280),
+                        child: SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (final (i, c) in changes.indexed) ...[
+                                // One change is what the title already names; more get their own.
+                                if (changes.length > 1)
+                                  Padding(
+                                    padding: EdgeInsets.only(top: i == 0 ? 0 : 8, bottom: 8),
+                                    child: Text('Me ${c.title}'.toUpperCase(), style: Txt.caps(size: 11.5)),
+                                  ),
+                                if (c.lines.isEmpty) _Note(fallback) else for (final l in c.lines) _Note(l),
+                              ],
                             ],
-                          ],
+                          ),
                         ),
                       ),
                     )
@@ -139,12 +169,20 @@ class UpdateSheet extends StatelessWidget {
                     ].join(' · '),
                     style: Txt.sans(12.5, color: Tone.sub, height: 1.35),
                   ),
+                  if (samsung && r != null && u.phase == UpdatePhase.idle) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      'If Samsung’s Auto Blocker is on, turn it off first: Settings → Security and privacy → '
+                      'Auto Blocker. You can turn it back on after.',
+                      style: Txt.sans(12.5, height: 1.4),
+                    ),
+                  ],
                   const SizedBox(height: 20),
                   AnimatedSize(
                     duration: const Duration(milliseconds: 280),
                     curve: Curves.easeOutCubic,
                     alignment: Alignment.topCenter,
-                    child: _Footer(u: u),
+                    child: _Footer(u: u, samsung: samsung),
                   ),
                 ],
               ),
@@ -158,9 +196,10 @@ class UpdateSheet extends StatelessWidget {
 
 /// Buttons while asking, a progress bar while it runs, and a way out when it stops.
 class _Footer extends StatelessWidget {
-  const _Footer({required this.u});
+  const _Footer({required this.u, required this.samsung});
 
   final SelfUpdater u;
+  final bool samsung;
 
   @override
   Widget build(BuildContext context) {
@@ -206,7 +245,13 @@ class _Footer extends StatelessWidget {
           buttons('Close', 'Continue'),
         ]),
       UpdatePhase.failed => Column(children: [
-          message(u.error ?? 'Something went wrong.', color: Theme.of(context).colorScheme.error),
+          message(
+            switch (u.stoppedBy) {
+              final by? => stoppedText(by, samsung: samsung, message: u.stoppedMessage),
+              null => u.error ?? 'Something went wrong.',
+            },
+            color: Theme.of(context).colorScheme.error,
+          ),
           buttons('Close', 'Try again'),
         ]),
       _ => _Progress(u: u),

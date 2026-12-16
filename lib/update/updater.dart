@@ -1,5 +1,7 @@
 import 'package:self_updater/self_updater.dart';
 
+import '../diary/ai/talk_engine.dart';
+
 /// Keeps Me up to date without a store (package:self_updater). At startup
 /// (update_flow.dart) Me looks for:
 ///
@@ -20,3 +22,7 @@ final updater = SelfUpdater(
     sound: false,
   ),
 );
+
+/// Whether this is a Samsung, whose Auto Blocker stops updates. Asked through the Talk channel,
+/// the one that already knows the phone's name ("samsung SM-S928B").
+Future<bool> onSamsung() async => (await TalkEngine.device())?.name.toLowerCase().startsWith('samsung') ?? false;

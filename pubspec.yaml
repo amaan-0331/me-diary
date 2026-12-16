@@ -21,7 +21,7 @@ dependencies:
   self_updater:
     git:
       url: https://github.com/amaan-0331/self_updater.git
-      ref: 37cffb622553b7183d6d713dc4545e0a72fb7229
+      ref: 0b3a839373001cd1db4991fcb361fae2214eb097
   sentry_flutter: ^10.8.0
   shorebird_code_push: ^2.0.7
 

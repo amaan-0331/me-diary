@@ -72,8 +72,8 @@ final _releases = [
 void main() {
   setUpAll(_fonts);
 
-  Future<void> sheet(WidgetTester t, {required String version, required int patch, Release? release}) async {
-    t.view.physicalSize = const Size(390 * 3, 844 * 3);
+  Future<void> sheet(WidgetTester t, {required String version, required int patch, Release? release, bool samsung = false, Size size = const Size(390, 844)}) async {
+    t.view.physicalSize = size * 3;
     t.view.devicePixelRatio = 3;
     addTearDown(t.view.reset);
     updater
@@ -99,7 +99,7 @@ void main() {
               child: Material(
                 color: Tone.card,
                 shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
-                child: const UpdateSheet(),
+                child: UpdateSheet(samsung: samsung),
               ),
             ),
           ),
@@ -135,6 +135,73 @@ void main() {
     expect(find.textContaining('PATCH'), findsNothing);
     expect(find.text('People search finds nicknames.'), findsOneWidget);
     await _shot(t, 'update-one-patch');
+  });
+
+  group('when Android stops the install', () {
+    const blocked = 'INSTALL_FAILED_ABORTED: Self update is blocked by unknown source package';
+
+    // What the plugin sends when the install session ends.
+    Future<void> stopped(WidgetTester t, String message) async {
+      await t.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'self_updater',
+        const StandardMethodCodec().encodeMethodCall(MethodCall('installStatus', {'status': 'cancelled', 'message': message})),
+        (_) {},
+      );
+      await t.pumpAndSettle();
+    }
+
+    tearDown(() {
+      updater
+        ..phase = UpdatePhase.idle
+        ..error = null
+        ..stoppedBy = null
+        ..stoppedMessage = null;
+    });
+
+    testWidgets('a Samsung is told about Auto Blocker before, and when it stops the update', (t) async {
+      await sheet(t, version: '0.5.0', patch: 1, release: _releases.first, samsung: true);
+      expect(find.textContaining('turn it off first'), findsOneWidget);
+      await _shot(t, 'update-samsung');
+      await stopped(t, blocked);
+      expect(find.textContaining('turn it off first'), findsNothing);
+      expect(find.textContaining('Samsung’s Auto Blocker stopped the update'), findsOneWidget);
+      expect(find.text('Try again'), findsOneWidget);
+      expect(t.takeException(), isNull);
+      await _shot(t, 'update-auto-blocker');
+    });
+
+    testWidgets('other phones and patches hear nothing about Auto Blocker', (t) async {
+      await sheet(t, version: '0.5.0', patch: 1, release: _releases.first);
+      expect(find.textContaining('Auto Blocker'), findsNothing);
+      await sheet(t, version: '0.5.0', patch: 0, samsung: true);
+      expect(find.textContaining('Auto Blocker'), findsNothing);
+    });
+
+    testWidgets('the longest message fits a small phone with large text', (t) async {
+      t.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      await sheet(t, version: '0.5.0', patch: 1, release: _releases.first, samsung: true, size: const Size(360, 640));
+      expect(t.takeException(), isNull);
+      await stopped(t, 'INSTALL_FAILED_ABORTED: Session was abandoned');
+      expect(t.takeException(), isNull);
+      expect(find.text('Try again').hitTestable(), findsOneWidget);
+      await _shot(t, 'update-small');
+    });
+
+    testWidgets('Play Protect, a cancel and anything else each say so', (t) async {
+      await sheet(t, version: '0.5.0', patch: 1, release: _releases.first);
+      await stopped(t, 'INSTALL_FAILED_VERIFICATION_FAILURE: Install not allowed for file:///data/app/vmdl1.tmp');
+      expect(find.textContaining('Google Play Protect stopped the update'), findsOneWidget);
+      await _shot(t, 'update-play-protect');
+      await stopped(t, 'INSTALL_FAILED_ABORTED: User rejected permissions');
+      expect(find.text('The update was cancelled'), findsOneWidget);
+      await stopped(t, 'INSTALL_FAILED_VERIFICATION_FAILURE: Verifier rejected the installation');
+      expect(find.textContaining('couldn’t check who makes Me'), findsOneWidget);
+      await stopped(t, 'INSTALL_FAILED_ABORTED: Session was abandoned');
+      expect(find.textContaining('Android says: INSTALL_FAILED_ABORTED: Session was abandoned'), findsOneWidget);
+      expect(find.textContaining('Auto Blocker'), findsNothing);
+      await _shot(t, 'update-stopped');
+    });
   });
 
   testWidgets('a patch without notes falls back to a plain line', (t) async {
