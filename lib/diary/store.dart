@@ -318,10 +318,16 @@ class DiaryStore extends ChangeNotifier {
 
   // Entries -------------------------------------------------------------
 
-  void _sortEntries() => _entries.sort((a, b) {
-        final c = b.t.compareTo(a.t);
-        return c != 0 ? c : b.written.compareTo(a.written);
-      });
+  void _sortEntries() {
+    final at = Map<Entry, double>.identity();
+    for (final e in _entries) {
+      at[e] = e.t;
+    }
+    _entries.sort((a, b) {
+      final c = at[b]!.compareTo(at[a]!);
+      return c != 0 ? c : b.written.compareTo(a.written);
+    });
+  }
 
   /// Adds the entry, or saves changes to it.
   void putEntry(Entry e) {

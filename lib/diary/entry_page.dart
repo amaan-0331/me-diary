@@ -13,11 +13,14 @@ import 'write_page.dart';
 /// Reading an entry: the date, your words, the photos, who was there, and
 /// where it sits on their lines.
 class EntryPage extends StatelessWidget {
-  const EntryPage({super.key, required this.id});
+  const EntryPage({super.key, required this.id, this.over = false});
 
   final String id;
 
-  static Route<void> route(String id) => diaryRoute((_) => EntryPage(id: id), name: '/diary/entry');
+  /// In the valley: its lantern stays in view above the words.
+  final bool over;
+
+  static Route<void> route(String id, {bool over = false}) => diaryRoute((_) => EntryPage(id: id, over: over), name: '/diary/entry', over: over);
 
   Future<void> _more(BuildContext context, Entry e) async {
     final store = DiaryScope.read(context);
@@ -53,6 +56,34 @@ class EntryPage extends StatelessWidget {
     }
   }
 
+  /// The words: on a plain page, or over the valley, where they start below
+  /// the lantern and scroll up over it.
+  Widget _ground(BuildContext context, List<Widget> words) {
+    if (!over) return ListView(padding: const EdgeInsets.fromLTRB(24, 8, 24, 24), children: words);
+    final h = MediaQuery.sizeOf(context).height;
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => Navigator.maybePop(context), child: SizedBox(height: h * .34)),
+          Container(
+            constraints: BoxConstraints(minHeight: h * .6),
+            padding: EdgeInsets.fromLTRB(24, 44, 24, 40 + MediaQuery.viewPaddingOf(context).bottom),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: const [0, .16, 1],
+                colors: [Tone.page.withValues(alpha: 0), Tone.page.withValues(alpha: .93), Tone.page.withValues(alpha: .97)],
+              ),
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: words),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = DiaryScope.of(context);
@@ -67,28 +98,30 @@ class EntryPage extends StatelessWidget {
       ?e.place,
     ];
     return Scaffold(
+      backgroundColor: over ? Colors.transparent : null,
       body: SafeArea(
+        bottom: !over,
         child: Column(
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
               child: Row(
                 children: [
-                  RoundButton(icon: FluentIcons.arrow_left_24_regular, label: 'Back', onTap: () => Navigator.maybePop(context)),
+                  RoundButton(icon: FluentIcons.arrow_left_24_regular, label: 'Back', filled: over, onTap: () => Navigator.maybePop(context)),
                   const Spacer(),
                   if (e.text.trim().isNotEmpty) TalkAboutButton(entryId: id),
                   TextButton(
+                    style: over ? TextButton.styleFrom(backgroundColor: Tone.card) : null,
                     onPressed: () => Navigator.push(context, WritePage.route(entryId: id)),
                     child: Text('Edit', style: Txt.sans(15, color: Tone.soft, weight: FontWeight.w500)),
                   ),
-                  RoundButton(icon: FluentIcons.more_horizontal_24_regular, label: 'More', color: Tone.soft, onTap: () => _more(context, e)),
+                  if (over) const SizedBox(width: 8),
+                  RoundButton(icon: FluentIcons.more_horizontal_24_regular, label: 'More', color: Tone.soft, filled: over, onTap: () => _more(context, e)),
                 ],
               ),
             ),
             Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-                children: [
+              child: _ground(context, [
                   if (day != null) ...[
                     Text(weekdayName(day).toUpperCase(), style: Txt.caps(color: Tone.amber, size: 13)),
                     const SizedBox(height: 8),
@@ -97,7 +130,7 @@ class EntryPage extends StatelessWidget {
                     const SizedBox(height: 8),
                   ],
                   Text(e.date.label, style: Txt.serif(28, height: 1.2)),
-                  if (meta.isNotEmpty || e.feeling != null) ...[
+                  if (meta.isNotEmpty || e.feeling != null || e.big != null) ...[
                     const SizedBox(height: 8),
                     Wrap(
                       spacing: 14,
@@ -106,6 +139,7 @@ class EntryPage extends StatelessWidget {
                       children: [
                         for (final m in meta) Text(m, style: Txt.sans(13, color: Tone.sub)),
                         if (e.feeling != null) FeelingLabel(e.feeling!),
+                        if (e.big != null) Text('A big day', style: Txt.sans(13, color: Tone.amber)),
                       ],
                     ),
                   ],
@@ -135,10 +169,9 @@ class EntryPage extends StatelessWidget {
                       ],
                     ),
                   ],
-                ],
-              ),
+              ]),
             ),
-            if (people.isNotEmpty) _OnTheirLine(entry: e, people: people),
+            if (people.isNotEmpty && !over) _OnTheirLine(entry: e, people: people),
           ],
         ),
       ),

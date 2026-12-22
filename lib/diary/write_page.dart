@@ -13,24 +13,53 @@ import 'sheets.dart';
 import 'store.dart';
 import 'suggestion_row.dart';
 import 'theme.dart';
+import 'valley/land.dart' show fieldColor;
+import 'valley/on.dart';
 import 'when_sheet.dart';
 import 'widgets.dart';
 
 /// What to open straight away on a new entry.
 enum WriteStart { text, photo, someone, memory }
 
+/// What the valley shows of an entry while you write it.
+class Plot extends ChangeNotifier {
+  /// What the new entry will be called: where it grows follows from it.
+  final id = DiaryStore.newId();
+
+  Color? color;
+  Big? big;
+
+  /// The entry, once there's something to keep.
+  String? entryId;
+
+  void show(Entry e) {
+    final c = e.feeling == null ? null : fieldColor(e.feeling);
+    entryId = e.isEmpty ? null : e.id;
+    if (c == color && e.big == big) return;
+    color = c;
+    big = e.big;
+    notifyListeners();
+  }
+}
+
 /// Writing: the words first, everything else a tap away. Saves as you go;
 /// nothing is lost if you leave.
 class WritePage extends StatefulWidget {
-  const WritePage({super.key, this.entryId, this.start = WriteStart.text, this.withPerson});
+  const WritePage({super.key, this.entryId, this.start = WriteStart.text, this.withPerson, this.date, this.plot});
 
   /// The entry to change; null for a new one.
   final String? entryId;
   final WriteStart start;
   final String? withPerson;
 
-  static Route<void> route({String? entryId, WriteStart start = WriteStart.text, String? withPerson}) =>
-      diaryRoute((_) => WritePage(entryId: entryId, start: start, withPerson: withPerson), name: '/diary/write', sheet: true);
+  /// When a new entry happened, if not now.
+  final FuzzyDate? date;
+
+  /// In the valley: the plot it will be planted in, in view above the words.
+  final Plot? plot;
+
+  static Route<void> route({String? entryId, WriteStart start = WriteStart.text, String? withPerson, FuzzyDate? date, Plot? plot}) =>
+      diaryRoute((_) => WritePage(entryId: entryId, start: start, withPerson: withPerson, date: date, plot: plot), name: '/diary/write', sheet: true, over: plot != null);
 
   @override
   State<WritePage> createState() => _WritePageState();
@@ -58,13 +87,19 @@ class _WritePageState extends State<WritePage> {
     final now = DateTime.now();
     _e =
         existing?.copy() ??
-        Entry(id: DiaryStore.newId(), date: FuzzyDate.of(now), minute: now.hour * 60 + now.minute, written: now, people: [?widget.withPerson]);
+        Entry(
+          id: widget.plot?.id ?? DiaryStore.newId(),
+          date: widget.date ?? FuzzyDate.of(now),
+          minute: widget.date == null ? now.hour * 60 + now.minute : null,
+          written: now,
+          people: [?widget.withPerson],
+        );
     _inStore = !_isNew;
-    _hints.dateSet = !_isNew || widget.start == WriteStart.memory;
+    _hints.dateSet = !_isNew || widget.start == WriteStart.memory || widget.date != null;
     _text = TextEditingController(text: _e.text)..addListener(_onText);
     // A new entry about now gets the weather and place. Only a plain new
     // entry asks for the permission; the others open a picker straight away.
-    if (_isNew && widget.start != WriteStart.memory) _fillHere(ask: widget.start == WriteStart.text);
+    if (_isNew && widget.start != WriteStart.memory && widget.date == null) _fillHere(ask: widget.start == WriteStart.text);
     WidgetsBinding.instance.addPostFrameCallback((_) => _startWith(widget.start));
   }
 
@@ -139,6 +174,7 @@ class _WritePageState extends State<WritePage> {
   }
 
   void _changed() {
+    widget.plot?.show(_e);
     setState(() => _saved = _Saved.saving);
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 700), _save);
@@ -164,6 +200,7 @@ class _WritePageState extends State<WritePage> {
     if (_closed) return;
     _closed = true;
     _debounce?.cancel();
+    widget.plot?.show(_e);
     if (_e.isEmpty) {
       if (_isNew) {
         if (_inStore) _store.deleteEntry(_e.id);
@@ -181,7 +218,8 @@ class _WritePageState extends State<WritePage> {
   void _done() {
     _commit();
     final nav = Navigator.of(context);
-    if (_isNew && !_e.isEmpty) {
+    // In the valley you see it planted instead.
+    if (_isNew && !_e.isEmpty && widget.plot == null) {
       nav.pushReplacement(EntryPage.route(_e.id));
     } else {
       nav.pop();
@@ -248,6 +286,13 @@ class _WritePageState extends State<WritePage> {
     _setFeeling(m.$1);
   }
 
+  Future<void> _pickBig() async {
+    final b = await pickBig(context, _e.big);
+    if (b == null || !mounted) return;
+    setState(() => _e.big = b.$1);
+    _changed();
+  }
+
   Future<void> _pickPlace() async {
     final p = await pickPlace(context, _e.place);
     if (p == null || !mounted) return;
@@ -296,20 +341,34 @@ class _WritePageState extends State<WritePage> {
   @override
   Widget build(BuildContext context) {
     final people = _e.people.map(_store.person).whereType<Person>().toList();
-    final memory = !_isToday;
-    return PopScope(
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) _commit();
-      },
-      child: Scaffold(
-        body: SafeArea(
-          child: Column(
-            children: [
-              Padding(
+    final memory = !_isToday, plot = widget.plot != null;
+    final savedNote = AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 200),
+                          child: switch (_saved) {
+                            _Saved.nothing => const SizedBox.shrink(),
+                            _Saved.saving => Padding(
+                              key: const ValueKey('saving'),
+                              padding: const EdgeInsets.only(right: 8),
+                              child: Text('Saving…', style: Txt.sans(13, color: plot ? Tone.text : Tone.faint)),
+                            ),
+                            _Saved.saved => Padding(
+                              key: const ValueKey('saved'),
+                              padding: const EdgeInsets.only(right: 8),
+                              child: Row(
+                                children: [
+                                  Icon(FluentIcons.checkmark_16_regular, size: 16, color: plot ? Tone.text : Tone.faint),
+                                  const SizedBox(width: 6),
+                                  Text('Saved', style: Txt.sans(13, color: plot ? Tone.text : Tone.faint)),
+                                ],
+                              ),
+                            ),
+                          },
+                        );
+    final header = Padding(
                 padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
                 child: Row(
                   children: [
-                    RoundButton(icon: FluentIcons.dismiss_24_regular, label: 'Close', onTap: () => Navigator.maybePop(context)),
+                    RoundButton(icon: FluentIcons.dismiss_24_regular, label: 'Close', filled: plot, onTap: () => Navigator.maybePop(context)),
                     const Spacer(),
                     Pill(
                       onTap: _pickDate,
@@ -324,11 +383,18 @@ class _WritePageState extends State<WritePage> {
                       ),
                     ),
                     const Spacer(),
-                    TextButton(onPressed: _done, child: const Text('Done')),
+                    if (plot)
+                      DecoratedBox(
+                        decoration: BoxDecoration(color: _saved == _Saved.nothing ? Colors.transparent : Tone.card, borderRadius: BorderRadius.circular(20)),
+                        child: Padding(padding: const EdgeInsets.fromLTRB(14, 11, 6, 11), child: savedNote),
+                      )
+                    else
+                      TextButton(onPressed: _done, child: const Text('Done')),
                   ],
                 ),
-              ),
-              if (_e.weather != null || _e.place != null || _e.feeling != null)
+              );
+    final rest = <Widget>[
+              if (_e.weather != null || _e.place != null || _e.feeling != null || _e.big != null)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
                   child: Align(
@@ -365,6 +431,16 @@ class _WritePageState extends State<WritePage> {
                             label: _e.feeling!.label,
                             onTap: _pickFeeling,
                             onRemove: () => _setFeeling(null),
+                          ),
+                        if (_e.big != null)
+                          InfoChip(
+                            icon: FluentIcons.tree_evergreen_20_regular,
+                            label: 'A big day: ${_e.big!.label.toLowerCase()}',
+                            onTap: _pickBig,
+                            onRemove: () {
+                              setState(() => _e.big = null);
+                              _changed();
+                            },
                           ),
                       ],
                     ),
@@ -478,37 +554,70 @@ class _WritePageState extends State<WritePage> {
                         RoundButton(icon: FluentIcons.person_add_24_regular, label: 'Tag someone', color: Tone.soft, size: 48, onTap: _pickPeople),
                         RoundButton(icon: FluentIcons.emoji_24_regular, label: 'How did it feel', color: Tone.soft, size: 48, onTap: _pickFeeling),
                         RoundButton(icon: FluentIcons.location_24_regular, label: 'Place', color: Tone.soft, size: 48, onTap: _pickPlace),
-                        const Spacer(),
-                        AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 200),
-                          child: switch (_saved) {
-                            _Saved.nothing => const SizedBox.shrink(),
-                            _Saved.saving => Padding(
-                              key: const ValueKey('saving'),
-                              padding: const EdgeInsets.only(right: 8),
-                              child: Text('Saving…', style: Txt.sans(13, color: Tone.faint)),
-                            ),
-                            _Saved.saved => Padding(
-                              key: const ValueKey('saved'),
-                              padding: const EdgeInsets.only(right: 8),
-                              child: Row(
-                                children: [
-                                  const Icon(FluentIcons.checkmark_16_regular, size: 16, color: Tone.faint),
-                                  const SizedBox(width: 6),
-                                  Text('Saved', style: Txt.sans(13, color: Tone.faint)),
-                                ],
+                        if (_store.settings[valleyKey] == true || _e.big != null)
+                          RoundButton(icon: FluentIcons.tree_evergreen_20_regular, label: 'A big day', color: Tone.soft, size: 48, onTap: _pickBig),
+                        if (!plot) const Spacer(),
+                        // Within reach of your thumb, just over the keyboard.
+                        if (plot)
+                          Expanded(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerRight,
+                              child: Semantics(
+                                button: true,
+                                child: Material(
+                                  color: Tone.amber,
+                                  shape: const StadiumBorder(),
+                                  child: InkWell(
+                                    customBorder: const StadiumBorder(),
+                                    onTap: _done,
+                                    child: Container(
+                                      height: 48,
+                                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                                      alignment: Alignment.center,
+                                      child: Text(_isNew ? 'Plant it' : 'Done', style: Txt.sans(15.5, color: Tone.onAmber, weight: FontWeight.w600)),
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
-                          },
-                        ),
+                          )
+                        else
+                          savedNote,
                       ],
                     ),
                   ],
                 ),
               ),
-            ],
-          ),
-        ),
+    ];
+    return PopScope(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) _commit();
+      },
+      child: Scaffold(
+        backgroundColor: plot ? Colors.transparent : null,
+        body: plot
+            ? LayoutBuilder(
+                builder: (context, box) => SafeArea(
+                  bottom: false,
+                  child: Column(
+                    children: [
+                      header,
+                      // The plot, in the valley behind.
+                      SizedBox(height: (box.maxHeight * .3 - 40).clamp(70, 230)),
+                      Expanded(
+                        child: Material(
+                          color: Tone.page,
+                          clipBehavior: Clip.antiAlias,
+                          borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+                          child: SafeArea(top: false, child: Column(children: [const SizedBox(height: 10), ...rest])),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            : SafeArea(child: Column(children: [header, ...rest])),
       ),
     );
   }

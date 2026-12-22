@@ -135,18 +135,21 @@ final _theme = diaryTheme();
 /// Wraps a diary page: its theme and light status-bar icons, over a plain
 /// page.
 class DiaryPage extends StatelessWidget {
-  const DiaryPage({super.key, required this.child});
+  const DiaryPage({super.key, required this.child, this.over = false});
 
   final Widget child;
 
+  /// See-through, over the valley.
+  final bool over;
+
   @override
   Widget build(BuildContext context) => ColoredBox(
-        color: Tone.page,
+        color: over ? Colors.transparent : Tone.page,
         child: Theme(
           data: _theme,
           child: AnnotatedRegion<SystemUiOverlayStyle>(
             value: SystemUiOverlayStyle.light.copyWith(
-              systemNavigationBarColor: Tone.bar,
+              systemNavigationBarColor: over ? Colors.transparent : Tone.bar,
               statusBarColor: Colors.transparent,
             ),
             child: DefaultTextStyle(style: Txt.sans(15), child: child),
@@ -156,12 +159,13 @@ class DiaryPage extends StatelessWidget {
 }
 
 /// A diary page as a route.
-Route<T> diaryRoute<T>(WidgetBuilder builder, {String? name, bool sheet = false}) => PageRouteBuilder<T>(
+/// With [over], what's behind stays in view: the page draws its own ground.
+Route<T> diaryRoute<T>(WidgetBuilder builder, {String? name, bool sheet = false, bool over = false}) => PageRouteBuilder<T>(
       settings: RouteSettings(name: name),
-      opaque: true,
+      opaque: !over,
       transitionDuration: Duration(milliseconds: sheet ? 380 : 320),
       reverseTransitionDuration: const Duration(milliseconds: 260),
-      pageBuilder: (context, _, _) => DiaryPage(child: Builder(builder: builder)),
+      pageBuilder: (context, _, _) => DiaryPage(over: over, child: Builder(builder: builder)),
       transitionsBuilder: (context, animation, secondary, child) {
         final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
         return FadeTransition(

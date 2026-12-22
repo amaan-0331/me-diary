@@ -1,4 +1,5 @@
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:material_ui/material_ui.dart';
 
 import 'entry_page.dart';
@@ -13,7 +14,16 @@ enum _Open { none, people, places, feelings }
 /// Finding things again: search, filters for people, places, photos and
 /// feelings, and a calendar with every day you wrote marked.
 class BrowsePage extends StatefulWidget {
-  const BrowsePage({super.key});
+  const BrowsePage({super.key, this.panel = false, this.onLook, this.onOpen});
+
+  /// In the valley: a panel under it, whose finds light up above.
+  final bool panel;
+
+  /// Told what's found; null when nothing is asked for.
+  final ValueChanged<Set<String>?>? onLook;
+
+  /// Opens an entry its own way, instead of on a page.
+  final ValueChanged<Entry>? onOpen;
 
   @override
   State<BrowsePage> createState() => _BrowsePageState();
@@ -74,29 +84,43 @@ class _BrowsePageState extends State<BrowsePage> {
 
   bool get _filtering => _q.text.trim().isNotEmpty || _person != null || _place != null || _corner != null || _feeling != null || _photos;
 
+  void _openEntry(Entry e) => widget.onOpen != null ? widget.onOpen!(e) : Navigator.push(context, EntryPage.route(e.id));
+
+  Set<String>? _looked;
+
+  /// Tells the valley what's found, once per change.
+  void _look(Set<String>? ids) {
+    if (widget.onLook == null || setEquals(ids, _looked)) return;
+    _looked = ids;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onLook!(ids);
+    });
+  }
+
   void _toggle(_Open o) => setState(() => _open = _open == o ? _Open.none : o);
 
   @override
   Widget build(BuildContext context) {
     final store = DiaryScope.of(context);
     final person = _person == null ? null : store.person(_person!);
+    if (!_filtering) _look(null);
     return SafeArea(
+      top: !widget.panel,
       bottom: false,
       child: GestureDetector(
         onTap: () => FocusScope.of(context).unfocus(),
         behavior: HitTestBehavior.translucent,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+          padding: EdgeInsets.fromLTRB(20, 20, 20, 24 + (widget.panel ? MediaQuery.viewPaddingOf(context).bottom : 0)),
           children: [
-            Text('Browse', style: Txt.serif(30, height: 1.2)),
-            const SizedBox(height: 16),
+            if (!widget.panel) ...[Text('Browse', style: Txt.serif(30, height: 1.2)), const SizedBox(height: 16)],
             SearchField(
               controller: _q,
               focusNode: _focus,
               hint: 'Words, people, places…',
               height: 48,
               radius: 24,
-              color: Tone.card,
+              color: widget.panel ? Tone.raised : Tone.card,
               onChanged: (_) => setState(() {}),
             ),
             const SizedBox(height: 16),
@@ -216,7 +240,7 @@ class _BrowsePageState extends State<BrowsePage> {
 
   List<Widget> _results(DiaryStore store) {
     final found = store.search(query: _q.text, person: _person, place: _place, corner: _corner, feeling: _feeling, photos: _photos);
-    void open(Entry e) => Navigator.push(context, EntryPage.route(e.id));
+    _look({for (final e in found) e.id});
     return [
       Text(found.isEmpty ? 'Nothing found' : found.length == 1 ? '1 entry' : '${found.length} entries', style: Txt.caps(color: Tone.amber, size: 12.5)),
       const SizedBox(height: 6),
@@ -230,13 +254,13 @@ class _BrowsePageState extends State<BrowsePage> {
               children: [
                 for (final e in found)
                   for (final p in e.photos)
-                    GestureDetector(onTap: () => open(e), child: DiaryPhoto(p, width: w, height: w, radius: 10, cacheWidth: 300)),
+                    GestureDetector(onTap: () => _openEntry(e), child: DiaryPhoto(p, width: w, height: w, radius: 10, cacheWidth: 300)),
               ],
             );
           },
         )
       else
-        for (final e in found) EntryTile(e, onTap: () => open(e)),
+        for (final e in found) EntryTile(e, onTap: () => _openEntry(e)),
     ];
   }
 
@@ -343,12 +367,12 @@ class _BrowsePageState extends State<BrowsePage> {
           padding: const EdgeInsets.symmetric(vertical: 12),
           child: Text('Nothing written on this day, in any year.', style: Txt.sans(14, color: Tone.sub)),
         ),
-      for (final e in onDay) EntryTile(e, lead: '${e.date.year}', onTap: () => Navigator.push(context, EntryPage.route(e.id))),
+      for (final e in onDay) EntryTile(e, lead: '${e.date.year}', onTap: () => _openEntry(e)),
       if (loose.isNotEmpty) ...[
         const SizedBox(height: 16),
         Text('SOMETIME IN ${monthName(_month.month).toUpperCase()} ${_month.year}', style: Txt.caps(size: 12.5)),
         const SizedBox(height: 6),
-        for (final e in loose) EntryTile(e, onTap: () => Navigator.push(context, EntryPage.route(e.id))),
+        for (final e in loose) EntryTile(e, onTap: () => _openEntry(e)),
       ],
     ];
   }

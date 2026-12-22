@@ -1,0 +1,105 @@
+import 'dart:math';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:me_diary/diary/model.dart';
+import 'package:me_diary/diary/store.dart';
+import 'package:me_diary/diary/valley/chunk.dart';
+import 'package:me_diary/diary/valley/land.dart';
+
+import 'sample.dart';
+
+void main() {
+  test('every entry has its own place, in order, on the side of who was there', () async {
+    final store = await sampleStore(), map = ValleyMap.of(store);
+    expect(map.memories.map((m) => m.id), store.entries.map((e) => e.id));
+    for (var i = 1; i < map.memories.length; i++) {
+      expect(map.memories[i - 1].z - map.memories[i].z, greaterThan(1.7), reason: 'memory $i');
+    }
+    expect(map.memories.first.z, lessThan(map.todayZ));
+    expect(map.endZ, lessThan(map.memories.last.z));
+    for (final m in map.memories.where((m) => m.people.isNotEmpty)) {
+      final path = map.trailOf[m.people.first]!.at(m.z), own = map.ownX(m.z);
+      if ((path - own).abs() > 3.2) expect((m.x - own).sign, (path - own).sign, reason: m.id);
+    }
+  });
+
+  test('a new entry never moves the ground under the others', () async {
+    final store = await sampleStore();
+    for (var i = 0; i < 40; i++) {
+      store.putEntry(Entry(id: 'x$i', date: FuzzyDate.day(2010 + i ~/ 4, 1 + i % 12, 3), written: DateTime(2026), text: 'x'));
+    }
+    final before = ValleyMap.of(store);
+    store.putEntry(Entry(id: 'new', date: FuzzyDate.of(DateTime.now()), minute: 1439, written: DateTime.now(), text: 'Now'));
+    final after = ValleyMap.of(store, before: before);
+    final was = {for (final m in before.memories) m.id: m.z};
+    expect(after.memories.first.id, 'new');
+    for (final m in after.memories.skip(1)) {
+      expect(m.z, closeTo(was[m.id]!, 1e-6));
+    }
+    expect(after.todayZ, greaterThan(before.todayZ));
+  });
+
+  test('an empty diary, two entries at the same moment, and only yourself', () {
+    final store = DiaryStore.memory();
+    final empty = ValleyMap.of(store);
+    expect(empty.memories, isEmpty);
+    expect(empty.todayZ - empty.endZ, greaterThan(100));
+    expect(Shaper(empty, const Look(Hour.day)).build(0).fields.isEmpty, isTrue);
+    for (final id in ['a', 'b', 'c']) {
+      store.putEntry(Entry(id: id, date: const FuzzyDate.year(2007), written: DateTime(2026), text: id));
+    }
+    final map = ValleyMap.of(store);
+    expect({for (final m in map.memories) m.z}.length, 3);
+    for (var i = -1; i < Chunk.at(map.endZ) + 3; i++) {
+      final c = Shaper(map, const Look(Hour.dusk)).build(i);
+      expect(c.land.p.every((v) => v.isFinite), isTrue);
+      expect(c.paths.p.every((v) => v.isFinite), isTrue);
+    }
+  });
+
+  test('a diary of thousands is laid out and shaped quickly', () async {
+    final store = await sampleStore(), r = Random(2), ids = [for (final p in store.people) if (!p.isYou) p.id];
+    final entries = [
+      for (var i = 0; i < 5000; i++)
+        Entry(
+          id: 'm$i',
+          date: FuzzyDate.day(2004 + r.nextInt(22), 1 + r.nextInt(12), 1 + r.nextInt(28)),
+          written: DateTime(2026),
+          text: 'x',
+          people: r.nextInt(4) == 0 ? [] : [ids[r.nextInt(ids.length)]],
+          feeling: r.nextInt(3) == 0 ? null : Feeling(r.nextDouble() * 2 - 1, r.nextDouble() * 2 - 1),
+          big: r.nextInt(150) == 0 ? Big.values[r.nextInt(5)] : null,
+        ),
+    ];
+    await store.replaceWith({...store.toJson(), 'entries': [for (final e in entries) e.toJson()]});
+    final w = Stopwatch()..start(), map = ValleyMap.of(store), laid = w.elapsedMilliseconds;
+    w.reset();
+    final s = Shaper(map, const Look(Hour.dusk)), ready = w.elapsedMilliseconds;
+    w.reset();
+    var verts = 0;
+    for (var i = 40; i < 60; i++) {
+      final c = s.build(i);
+      verts += (c.land.p.length + c.fields.p.length + c.paths.p.length + c.stands.p.length) ~/ 3;
+    }
+    final each = w.elapsedMilliseconds / 20;
+    printOnFailure('land $laid ms, sowing $ready ms, a chunk $each ms, ${verts ~/ 20} points, ${(map.todayZ - map.endZ).round()} long');
+    // ignore: avoid_print
+    print('land $laid ms, sowing $ready ms, a chunk $each ms, ${verts ~/ 20} points, ${(map.todayZ - map.endZ).round()} long');
+    expect(map.memories.length, 5000);
+    expect(each, lessThan(400));
+  });
+
+  test('big days are kept with the entry', () {
+    final e = Entry(id: 'a', date: const FuzzyDate.year(2020), written: DateTime(2020), text: 'She said yes! And then it rained.', big: Big.arch);
+    expect(Entry.fromJson(e.toJson()).big, Big.arch);
+    expect(e.short, 'She said yes');
+    expect(Entry.fromJson({...e.toJson(), 'big': 'castle'}).big, isNull);
+  });
+
+  test('a day sits at its noon, and its minutes keep their order, leap years and all', () {
+    expect(const FuzzyDate.day(2024, 1, 1).t, closeTo(2024 + .5 / 366, 1e-9));
+    expect(const FuzzyDate.day(2025, 12, 31).t, closeTo(2025 + 364.5 / 365, 1e-9));
+    const d = FuzzyDate.day(2025, 3, 30);
+    expect([d.at(0), d.at(90), d.t, d.at(1439), const FuzzyDate.day(2025, 3, 31).at(0)], orderedEquals([...{d.at(0), d.at(90), d.t, d.at(1439), const FuzzyDate.day(2025, 3, 31).at(0)}]..sort()));
+  });
+}

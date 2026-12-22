@@ -15,6 +15,9 @@ import 'model.dart';
 import 'sheets.dart';
 import 'store.dart';
 import 'theme.dart';
+import 'valley/land.dart' show Hour;
+import 'valley/on.dart';
+import 'valley/valley_intro.dart';
 import 'when_sheet.dart';
 import 'widgets.dart';
 
@@ -326,6 +329,10 @@ class _SettingsPageState extends State<SettingsPage> {
                   const SizedBox(height: 8),
                   ListenableBuilder(listenable: Ai.instance, builder: (context, _) => _AiCard(onRemove: _removeAi)),
                   const SizedBox(height: 24),
+                  Text('EXPERIMENTAL', style: Txt.caps(color: Tone.faint, size: 12)),
+                  const SizedBox(height: 8),
+                  ValueListenableBuilder(valueListenable: ValleyGate.state, builder: (context, state, _) => _ValleyCard(store: store, state: state)),
+                  const SizedBox(height: 24),
                   Text('REPORTS', style: Txt.caps(color: Tone.faint, size: 12)),
                   const SizedBox(height: 8),
                   const _ReportsCard(),
@@ -441,6 +448,83 @@ class _AiCard extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// The valley instead of the tabs: off until you've seen what it is.
+class _ValleyCard extends StatelessWidget {
+  const _ValleyCard({required this.store, required this.state});
+
+  final DiaryStore store;
+  final ValleyState state;
+
+  Future<void> _turn(BuildContext context, bool on) async {
+    if (!on) return store.setSetting(valleyKey, null);
+    final nav = Navigator.of(context), yes = await nav.push(ValleyIntro.route());
+    if (yes != true) return;
+    store.setSetting(valleyKey, true);
+    // Straight there.
+    nav.popUntil((r) => r.isFirst);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final on = store.settings[valleyKey] == true;
+    final light = Hour.values.asNameMap()[store.settings[valleyLightKey]];
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
+      decoration: BoxDecoration(color: Tone.card, borderRadius: BorderRadius.circular(18)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _Setting(
+            title: 'The valley',
+            value: switch (state) {
+              ValleyState.unsupported when on => 'This phone can’t draw it, so you have the usual pages',
+              ValleyState.crashed when on => 'It stopped twice while opening, so you have the usual pages',
+              _ => on ? 'On · your diary is a place you walk through' : 'Your diary as a place you walk through',
+            },
+            trailing: Switch(value: on, activeTrackColor: Tone.amber, onChanged: (v) => _turn(context, v)),
+            onTap: () => _turn(context, !on),
+          ),
+          if (on && (state == ValleyState.crashed || state == ValleyState.unsupported))
+            _Setting(title: 'Try it again', value: 'It may have been a one-off', onTap: ValleyGate.again)
+          else if (on) ...[
+            _Setting(title: 'Light', value: light?.label ?? 'Follows the day', onTap: () => _light(context, light)),
+            _Setting(title: 'How it works', value: 'See the introduction again', onTap: () => Navigator.push(context, ValleyIntro.route(again: true))),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _light(BuildContext context, Hour? now) async {
+    final pick = await showSheet<(Hour?,)>(
+      context,
+      Builder(
+        builder: (context) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SheetHandle(),
+            sheetTitle('The valley’s light'),
+            for (final h in [null, ...Hour.values])
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: ChoiceRow(
+                  color: Tone.amber,
+                  title: h?.label ?? 'Follows the day',
+                  sub: h == null ? 'Bright by day, gold at sunset, stars at night' : null,
+                  on: h == now,
+                  onTap: () => Navigator.pop(context, (h,)),
+                ),
+              ),
+            SizedBox(height: 16 + MediaQuery.viewPaddingOf(context).bottom),
+          ],
+        ),
+      ),
+    );
+    if (pick != null) store.setSetting(valleyLightKey, pick.$1?.name);
   }
 }
 

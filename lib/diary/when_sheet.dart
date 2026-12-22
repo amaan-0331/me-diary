@@ -4,6 +4,7 @@ import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'model.dart';
+import 'store.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -45,6 +46,23 @@ Future<WhenPick?> pickWhen(
         top: top,
       ),
     );
+
+/// Asks when you were born, and keeps it: where your line starts.
+Future<void> askBirthday(BuildContext context) async {
+  final store = DiaryScope.read(context), you = store.you;
+  final pick = await pickWhen(
+    context,
+    initial: you.since ?? FuzzyDate.year(DateTime.now().year - 25),
+    title: 'When were you born?',
+    subtitle: 'Your line starts here. A year is enough.',
+    secondary: 'Cancel',
+    secondaryValue: you.since,
+    done: 'Set',
+  );
+  if (pick == null) return;
+  you.since = pick.date;
+  store.putPerson(you);
+}
 
 class _WhenSheet extends StatefulWidget {
   const _WhenSheet({

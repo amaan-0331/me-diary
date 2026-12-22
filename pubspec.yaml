@@ -3,7 +3,7 @@ description: "Me: a private diary, and your life in lines."
 publish_to: "none"
 
 # versionName+versionCode. Releases are tagged v<versionName> (.github/workflows/release.yml).
-version: 0.6.0+9
+version: 0.7.0+10
 
 environment:
   sdk: ^3.12.2
@@ -23,6 +23,9 @@ dependencies:
       url: https://github.com/amaan-0331/self_updater.git
       ref: 0b3a839373001cd1db4991fcb361fae2214eb097
   sentry_flutter: ^10.8.0
+  # The valley (lib/diary/valley/): 3D on Flutter GPU. Its shaders go into the APK.
+  flutter_scene: ^0.25.1
+  vector_math: ^2.4.0
   shorebird_code_push: ^2.0.7
 
 dev_dependencies:

@@ -90,23 +90,6 @@ class _LinesPageState extends State<LinesPage> {
     if (!_touched) setState(() => _touched = true);
   }
 
-  Future<void> _setBirthday() async {
-    final store = DiaryScope.read(context);
-    final you = store.you;
-    final pick = await pickWhen(
-      context,
-      initial: you.since ?? FuzzyDate.year(DateTime.now().year - 25),
-      title: 'When were you born?',
-      subtitle: 'Your line starts here. A year is enough.',
-      secondary: 'Cancel',
-      secondaryValue: you.since,
-      done: 'Set',
-    );
-    if (pick == null) return;
-    you.since = pick.date;
-    store.putPerson(you);
-  }
-
   @override
   Widget build(BuildContext context) {
     final c = _c!;
@@ -226,7 +209,7 @@ class _LinesPageState extends State<LinesPage> {
                       child: _StartCard(
                         alone: alone,
                         noBirthday: noBirthday,
-                        onBirthday: _setBirthday,
+                        onBirthday: () => askBirthday(context),
                         onAssistant: () => Navigator.push(context, AssistantPage.route()),
                         onAdd: () {
                           final p = store.addPerson('', group: PersonGroup.family);

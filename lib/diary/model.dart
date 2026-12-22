@@ -67,13 +67,16 @@ class FuzzyDate implements Comparable<FuzzyDate> {
   /// Where this sits on a timeline, as a decimal year (the middle of the
   /// span it stands for).
   double get t {
-    if (day != null) {
-      final start = DateTime(year);
-      final len = DateTime(year + 1).difference(start).inDays;
-      return year + (DateTime(year, month!, day!).difference(start).inDays + .5) / len;
-    }
+    if (day != null) return at(720);
     if (month != null) return year + (month! - .5) / 12;
     return year + switch (part) { YearPart.early => .2, YearPart.late => .8, _ => .5 };
+  }
+
+  /// The same for a [minute] of its day. In UTC, which has no clock changes
+  /// to work out: a long diary asks this tens of thousands of times.
+  double at(int minute) {
+    final start = DateTime.utc(year), len = DateTime.utc(year + 1).difference(start).inDays;
+    return year + (DateTime.utc(year, month!, day!).difference(start).inDays + minute / 1440) / len;
   }
 
   /// "14 June 2014", "June 2014", "Mid 2014", "2014", "Around 2014".
@@ -288,6 +291,20 @@ class EntryWeather {
       json is Map ? EntryWeather(tempC: (json['c'] as num).toDouble(), condition: json['w'] as String) : null;
 }
 
+/// What stands in the valley for a day that mattered, so you can find it
+/// again from far away.
+enum Big {
+  tree('A tree'),
+  arch('An arch'),
+  house('A house'),
+  tower('A tower'),
+  pond('A pond');
+
+  const Big(this.label);
+
+  final String label;
+}
+
 class Entry {
   Entry({
     required this.id,
@@ -301,6 +318,7 @@ class Entry {
     this.place,
     this.weather,
     this.feeling,
+    this.big,
   })  : edited = edited ?? written,
         people = people ?? [],
         photos = photos ?? [];
@@ -324,14 +342,23 @@ class Entry {
   EntryWeather? weather;
   Feeling? feeling;
 
+  /// Set when this was a big day.
+  Big? big;
+
+  /// Its first few words, to name a big day by.
+  String get short {
+    final first = text.trim().split(RegExp(r'[.!?\n]')).first.trim();
+    if (first.length <= 26) return first;
+    final cut = first.lastIndexOf(' ', 26);
+    return '${first.substring(0, cut < 8 ? 26 : cut)}…';
+  }
+
   bool get isEmpty => text.trim().isEmpty && photos.isEmpty;
 
   /// The decimal year, for ordering and for Lines.
   double get t {
     final m = minute;
-    if (m == null || date.day == null) return date.t;
-    final d = date.date!.add(Duration(minutes: m));
-    return yearOf(d);
+    return m == null || date.day == null ? date.t : date.at(m);
   }
 
   /// A moment for sorting entries on the same day: their time, else when
@@ -356,6 +383,7 @@ class Entry {
         if (place != null) 'place': place,
         if (weather != null) 'weather': weather!.toJson(),
         if (feeling != null) 'feel': feeling!.toJson(),
+        if (big != null) 'big': big!.name,
       };
 
   factory Entry.fromJson(Map<String, Object?> j) => Entry(
@@ -370,6 +398,7 @@ class Entry {
         place: j['place'] as String?,
         weather: EntryWeather.fromJson(j['weather']),
         feeling: Feeling.fromJson(j['feel'] ?? j['mood']),
+        big: Big.values.asNameMap()[j['big']],
       );
 }
 

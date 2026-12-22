@@ -360,3 +360,41 @@ Future<List<String>> addPhotos(BuildContext context) async {
     return const [];
   }
 }
+
+// Big days ------------------------------------------------------------------
+
+/// "Was it a big day?": what should stand in the valley for it. Null when
+/// dismissed; a null inside is "just a day".
+Future<(Big?,)?> pickBig(BuildContext context, Big? current) => showSheet<(Big?,)>(
+  context,
+  Builder(
+    builder: (context) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SheetHandle(),
+        sheetTitle('A big day?'),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+          child: Text('Pick something to stand in the valley for it. You’ll see it from years away.', style: Txt.sans(14, color: Tone.sub, height: 1.5)),
+        ),
+        for (final (b, about) in const [
+          (Big.tree, 'Someone arrived, something began'),
+          (Big.arch, 'A yes, a wedding, a promise'),
+          (Big.house, 'A new home, a move'),
+          (Big.tower, 'Something you worked for'),
+          (Big.pond, 'A goodbye'),
+        ])
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: ChoiceRow(color: Tone.amber, title: b.label, sub: about, on: b == current, onTap: () => Navigator.pop(context, (b,))),
+          ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: ChoiceRow(color: Tone.dim, title: 'Just a day', on: current == null, onTap: () => Navigator.pop(context, (null,))),
+        ),
+        SizedBox(height: 12 + MediaQuery.viewPaddingOf(context).bottom),
+      ],
+    ),
+  ),
+);

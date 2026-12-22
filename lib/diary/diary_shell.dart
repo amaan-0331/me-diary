@@ -13,9 +13,13 @@ import 'lines/lines_page.dart';
 import 'store.dart';
 import 'theme.dart';
 import 'today_page.dart';
+import 'valley/on.dart';
+import 'valley/pieces.dart' show dark;
+import 'valley/valley_page.dart';
 import 'widgets.dart';
 
-/// The diary: Diary, Life and Browse, a tab each.
+/// The diary: Diary, Life and Browse, a tab each. Or, for anyone who turned
+/// it on in Settings, the valley, which does everything they do.
 class DiaryShell extends StatefulWidget {
   const DiaryShell({super.key});
 
@@ -39,9 +43,14 @@ class _DiaryShellState extends State<DiaryShell> {
   void initState() {
     super.initState();
     DiaryScope.ensureOpen(context);
+    ValleyGate.state.addListener(_onGate);
     _events = Handoff.events.listen((e) {
       if (e == HandoffEvent.shared) _takeShared();
     });
+  }
+
+  void _onGate() {
+    if (mounted) setState(() {});
   }
 
   /// A list of people shared to Me (the welcome takes its own).
@@ -73,9 +82,11 @@ class _DiaryShellState extends State<DiaryShell> {
   /// Each tab as a screen, for the reports and the Health page.
   static const _tabs = ['/diary/today', '/diary/life', '/diary/browse'];
   int? _shown;
+  static const _inValley = -2;
 
   void _onNav() {
-    if (!mounted) return;
+    // The valley goes there itself.
+    if (!mounted || _shown == _inValley) return;
     setState(() => _built.add(_nav!.tab));
     _showing(_nav!.tab);
   }
@@ -83,11 +94,12 @@ class _DiaryShellState extends State<DiaryShell> {
   void _showing(int tab) {
     if (_shown == tab) return;
     _shown = tab;
-    Telemetry.tab(_tabs[tab]);
+    Telemetry.tab(tab == _inValley ? '/diary/valley' : _tabs[tab]);
   }
 
   @override
   void dispose() {
+    ValleyGate.state.removeListener(_onGate);
     _nav?.removeListener(_onNav);
     _events?.cancel();
     super.dispose();
@@ -113,7 +125,22 @@ class _DiaryShellState extends State<DiaryShell> {
         },
       );
     }
-    if (_shown == null || _shown == -1) _showing(tab);
+    if (store.settings[valleyKey] == true) {
+      switch (ValleyGate.state.value) {
+        case ValleyState.ready:
+          _showing(_inValley);
+          return const BackupWatcher(child: ValleyPage());
+        case ValleyState.off:
+          WidgetsBinding.instance.addPostFrameCallback((_) => ValleyGate.start());
+          return const Scaffold(backgroundColor: dark);
+        case ValleyState.starting:
+          return const Scaffold(backgroundColor: dark);
+        case ValleyState.unsupported || ValleyState.crashed:
+          // The plain pages; Settings says why.
+          break;
+      }
+    }
+    if (_shown == null || _shown! < 0) _showing(tab);
     return BackupWatcher(
       child: PopScope(
         canPop: tab == 0,
