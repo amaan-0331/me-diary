@@ -566,6 +566,24 @@ void main() {
       expect(saved.single.history, [('user', 'ugh today was rough'), ('model', 'Oh no, what happened?')]);
     });
 
+    test('saved again before the last save is done: both finish, the newest words stay', () async {
+      final t = SavedTalk(id: 'twice', started: DateTime(2026))..lines.add(TalkLine(who: Who.you, text: 'one', at: DateTime(2026)));
+      for (var i = 0; i < 20; i++) {
+        final saves = <Future<void>>[];
+        for (final words in ['two $i', 'three $i']) {
+          t.lines.add(TalkLine(who: Who.you, text: words, at: DateTime(2026)));
+          saves.add(Talks.instance.save(t));
+        }
+        await Future.wait(saves);
+        expect((await Talks.instance.all()).single.lines.last.text, 'three $i');
+      }
+      // Deleted while a save is on its way: it stays deleted.
+      final late = Talks.instance.save(t);
+      await Talks.instance.delete(t.id);
+      await late;
+      expect(await Talks.instance.all(), isEmpty);
+    });
+
     test('crisis words go to helplines; the model never sees them', () async {
       final model = FakeBackend();
       final c = TalkController(store, backend: model);

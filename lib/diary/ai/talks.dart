@@ -234,7 +234,16 @@ class Talks extends ChangeNotifier {
 
   Future<SavedTalk?> latest() async => (await all()).firstOrNull;
 
-  Future<void> save(SavedTalk t) async {
+  /// Saving and deleting, one at a time and in the order asked: two saves of
+  /// one talk at once would take each other's file away.
+  Future<void> _line = Future.value();
+  Future<void> _inTurn(Future<void> Function() work) {
+    final done = _line.then((_) => work());
+    _line = done.catchError((_) {});
+    return done;
+  }
+
+  Future<void> save(SavedTalk t) => _inTurn(() async {
     if (t.lines.isEmpty) return;
     final dir = await _folder;
     await dir.create(recursive: true);
@@ -243,19 +252,19 @@ class Talks extends ChangeNotifier {
     await tmp.writeAsString(jsonEncode(t.toJson()));
     await tmp.rename(f.path);
     notifyListeners();
-  }
+  });
 
-  Future<void> delete(String id) async {
+  Future<void> delete(String id) => _inTurn(() async {
     final f = File('${(await _folder).path}/$id.json');
     if (f.existsSync()) await f.delete();
     notifyListeners();
-  }
+  });
 
-  Future<void> deleteAll() async {
+  Future<void> deleteAll() => _inTurn(() async {
     final dir = await _folder;
     if (dir.existsSync()) await dir.delete(recursive: true);
     notifyListeners();
-  }
+  });
 
   File _meta(Directory d) => File('${d.path}/meta.json');
 
