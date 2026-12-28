@@ -29,6 +29,108 @@ Widget sheetTitle(String title, [String? sub]) => Padding(
       ),
     );
 
+// Not brought up ------------------------------------------------------------
+
+/// Asked beside a memory the diary brought up by itself: not this one again,
+/// or nothing with someone who was there. The entry stays where it is.
+Future<void> askToHush(BuildContext context, Entry e) async {
+  final store = DiaryScope.read(context), messenger = ScaffoldMessenger.of(context);
+  final undo = await showSheet<VoidCallback>(
+    context,
+    Builder(
+      builder: (context) {
+        Widget row(Widget icon, String title, void Function(bool on) hush) => ListTile(
+          leading: SizedBox(width: 24, child: Center(child: icon)),
+          title: Text(title, style: Txt.sans(15)),
+          onTap: () {
+            hush(true);
+            Navigator.pop(context, () => hush(false));
+          },
+        );
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SheetHandle(),
+              sheetTitle('Don’t bring this up?', 'It stays in your diary, and you can always find it. It just won’t come up by itself.'),
+              const SizedBox(height: 10),
+              row(const Icon(FluentIcons.eye_off_24_regular, color: Tone.soft), 'Not this memory', (on) => store.hushEntry(e.id, on)),
+              for (final p in [for (final id in e.people) ?store.person(id)])
+                if (!p.isYou) row(Dot(p.color), 'No memories with ${p.called}', (on) => store.hushPerson(p.id, on)),
+              const SizedBox(height: 8),
+            ],
+          ),
+        );
+      },
+    ),
+  );
+  if (undo == null) return;
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(persist: false, duration: const Duration(seconds: 6), content: const Text('It won’t come up again'), action: SnackBarAction(label: 'Undo', onPressed: undo)));
+}
+
+/// Beside a memory the diary brought up: opens [askToHush].
+class HushButton extends StatelessWidget {
+  const HushButton(this.entry, {super.key, required this.color});
+
+  final Entry entry;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    onPressed: () => askToHush(context, entry),
+    tooltip: 'Don’t bring this up',
+    icon: Icon(FluentIcons.more_horizontal_20_regular, color: color),
+  );
+}
+
+/// What isn't brought up, and a way to have it back.
+Future<void> showHushed(BuildContext context) => showSheet(context, const _HushedSheet());
+
+class _HushedSheet extends StatelessWidget {
+  const _HushedSheet();
+
+  @override
+  Widget build(BuildContext context) {
+    final store = DiaryScope.of(context), people = store.hushedPeople, entries = store.hushedEntries;
+    Widget row(Widget icon, String title, String? sub, VoidCallback back) => ListTile(
+      leading: SizedBox(width: 24, child: Center(child: icon)),
+      title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Txt.sans(15)),
+      subtitle: sub == null ? null : Text(sub, style: Txt.sans(13, color: Tone.sub)),
+      trailing: TextButton(onPressed: back, child: Text('Bring back', style: Txt.sans(14, color: Tone.amber, weight: FontWeight.w500))),
+    );
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SheetHandle(),
+          sheetTitle('Not brought up', people.isEmpty && entries.isEmpty ? 'Nothing is held back now.' : 'These stay in your diary, but never come up by themselves.'),
+          Flexible(
+            child: ListView(
+              shrinkWrap: true,
+              padding: EdgeInsets.fromLTRB(4, 10, 4, 16 + MediaQuery.viewPaddingOf(context).bottom),
+              children: [
+                for (final p in people) row(Dot(p.color), 'Memories with ${p.called}', null, () => store.hushPerson(p.id, false)),
+                for (final e in entries)
+                  row(
+                    const Icon(FluentIcons.eye_off_24_regular, color: Tone.soft),
+                    e.text.trim().isEmpty ? 'A day without words' : e.text.trim().replaceAll('\n', ' '),
+                    e.date.label,
+                    () => store.hushEntry(e.id, false),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 // Who was there ------------------------------------------------------------
 
 /// Pick the people an entry is about. New names can be added on the spot.

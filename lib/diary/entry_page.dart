@@ -5,6 +5,7 @@ import 'ai/talk_page.dart';
 import 'feeling.dart';
 import 'model.dart';
 import 'person_page.dart';
+import 'sheets.dart';
 import 'store.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -23,7 +24,7 @@ class EntryPage extends StatelessWidget {
   static Route<void> route(String id, {bool over = false}) => diaryRoute((_) => EntryPage(id: id, over: over), name: '/diary/entry', over: over);
 
   Future<void> _more(BuildContext context, Entry e) async {
-    final store = DiaryScope.read(context);
+    final store = DiaryScope.read(context), hushed = !store.comesUp(e);
     final choice = await showModalBottomSheet<String>(
       context: context,
       builder: (context) => SafeArea(
@@ -37,6 +38,13 @@ class EntryPage extends StatelessWidget {
               title: Text('Edit', style: Txt.sans(15)),
               onTap: () => Navigator.pop(context, 'edit'),
             ),
+            // Only a whole date comes up "on this day".
+            if (e.date.day != null)
+              ListTile(
+                leading: Icon(hushed ? FluentIcons.eye_24_regular : FluentIcons.eye_off_24_regular, color: Tone.soft),
+                title: Text(hushed ? 'Bring up again' : 'Don’t bring this up', style: Txt.sans(15)),
+                onTap: () => Navigator.pop(context, 'hush'),
+              ),
             ListTile(
               leading: const Icon(FluentIcons.delete_24_regular, color: Color(0xFFF2766B)),
               title: Text('Delete entry', style: Txt.sans(15, color: const Color(0xFFF2766B))),
@@ -49,6 +57,14 @@ class EntryPage extends StatelessWidget {
     );
     if (!context.mounted) return;
     if (choice == 'edit') Navigator.push(context, WritePage.route(entryId: e.id));
+    if (choice == 'hush') {
+      if (hushed) {
+        await showHushed(context);
+      } else {
+        await askToHush(context, e);
+      }
+      return;
+    }
     if (choice == 'delete' &&
         await confirm(context, title: 'Delete this entry?', body: 'Its words and photos will be gone for good.', action: 'Delete')) {
       store.deleteEntry(e.id);

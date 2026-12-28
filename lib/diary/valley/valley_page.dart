@@ -17,6 +17,7 @@ import '../lines/people_page.dart';
 import '../model.dart';
 import '../person_page.dart';
 import '../settings_page.dart';
+import '../sheets.dart';
 import '../sky/wish.dart';
 import '../store.dart';
 import '../theme.dart';
@@ -116,6 +117,7 @@ class _ValleyPageState extends State<ValleyPage> with TickerProviderStateMixin, 
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _veil = AnimationController(vsync: this, duration: _fade, animationBehavior: AnimationBehavior.preserve);
     TalkAi.instance.addListener(_talk);
     _clock = Timer.periodic(const Duration(minutes: 1), (_) => _keepUp());
   }
@@ -308,6 +310,12 @@ class _ValleyPageState extends State<ValleyPage> with TickerProviderStateMixin, 
   }
 
   void _stop() {
+    if (_tour != null) {
+      _tour!.cancel();
+      _tour = null;
+      _veil.reverse();
+      return _moved();
+    }
     if (!_play.isAnimating && _play.value == 0) return;
     _play
       ..stop()
@@ -318,8 +326,51 @@ class _ValleyPageState extends State<ValleyPage> with TickerProviderStateMixin, 
   /// Your life from the start, walked for you.
   void _playBack() {
     _rise(false);
+    if (_still) {
+      final all = _world!.stops;
+      return _show(lifeInSteps(all.length, [for (final (i, s) in all.indexed) if (s.memory?.big != null) i]));
+    }
     _play.duration = Duration(milliseconds: (4000 + 260 * _world!.stops.length).clamp(8000, 45000));
     _play.forward(from: 0);
+  }
+
+  /// With animations off your life isn't flown through. It's shown a memory at
+  /// a time instead, each fading into the next.
+  Timer? _tour;
+
+  /// The fade between two of them. It keeps its own pace: with animations off
+  /// Flutter hurries the others along, and this would only be a dark flash.
+  late final AnimationController _veil;
+  bool get _playing => _play.isAnimating || _tour != null;
+
+  void _show(List<int> steps) {
+    _veil.forward();
+    _tour = Timer(_fade, () {
+      _go(steps.first.toDouble());
+      _unveil(steps.sublist(1), 40);
+    });
+    _moved();
+  }
+
+  static const _fade = Duration(milliseconds: 600);
+
+  /// Once the land there is ready, which far away takes a moment.
+  void _unveil(List<int> next, int tries) {
+    final w = _world!;
+    if (!w.ready(w.zAt(_m.u)) && tries > 0) {
+      _tour = Timer(const Duration(milliseconds: 50), () => _unveil(next, tries - 1));
+      return;
+    }
+    _veil.reverse();
+    if (next.isEmpty) {
+      // Today.
+      _tour = null;
+    } else {
+      // Long enough to read.
+      final words = _entries[_here?.id]?.text.length ?? 0;
+      _tour = Timer(Duration(milliseconds: (2400 + words * 45).clamp(3000, 6000)), () => _show(next));
+    }
+    _moved();
   }
 
   void _pick(String? id) {
@@ -487,7 +538,7 @@ class _ValleyPageState extends State<ValleyPage> with TickerProviderStateMixin, 
   // Touch ---------------------------------------------------------------------
 
   void _tap(Offset p, Size size) {
-    if (_play.isAnimating) return _stop();
+    if (_playing) return _stop();
     final lens = Lens(_cam, size), w = _world!;
     double off(vm.Vector3 at) {
       final s = lens.of(at);
@@ -547,10 +598,10 @@ class _ValleyPageState extends State<ValleyPage> with TickerProviderStateMixin, 
     if (_dirty) _draw();
     final w = _world!, store = DiaryScope.read(context), pad = MediaQuery.viewPaddingOf(context), up = _up.value, near = _near.value;
     return PopScope(
-      canPop: !_finding && up < .5 && w.look.only == null && !_play.isAnimating,
+      canPop: !_finding && up < .5 && w.look.only == null && !_playing,
       onPopInvokedWithResult: (did, _) {
         if (did) return;
-        if (_play.isAnimating) return _stop();
+        if (_playing) return _stop();
         if (_finding) return _find(false);
         if (w.look.only != null) return _pick(null);
         _rise(false);
@@ -562,7 +613,7 @@ class _ValleyPageState extends State<ValleyPage> with TickerProviderStateMixin, 
           maxScaleFactor: 1.35,
           child: LayoutBuilder(
             builder: (context, box) {
-              final size = box.biggest, today = _m.u < .5, t = w.timeAt(_m.u), here = _here, playing = _play.isAnimating;
+              final size = box.biggest, today = _m.u < .5, t = w.timeAt(_m.u), here = _here, playing = _playing;
               final chrome = (1 - near) * (1 - _desk.value) * (_finding ? 0.0 : 1.0), tools = playing ? 0.0 : chrome;
               final said = here == null ? 0.0 : _words * chrome;
               final ask = today && w.look.only == null ? (1 - up * 3).clamp(0.0, 1.0) * tools * (1 - _m.u * 2).clamp(0.0, 1.0) : 0.0;
@@ -659,6 +710,11 @@ class _ValleyPageState extends State<ValleyPage> with TickerProviderStateMixin, 
                     if (ask > 0) Positioned(key: const ValueKey('ask'), left: wide + 24, right: wide + 24, bottom: pad.bottom + 98, child: Opacity(opacity: ask, child: _asking(store))),
                     if (said > 0) Positioned(key: const ValueKey('said'), left: wide + 24, right: wide + 24, bottom: pad.bottom + 98, child: Opacity(opacity: said, child: _saying(store, here!))),
                     if (up > .75 && low < .05 && tools > 0) Positioned(left: wide + 24, right: wide + 84, bottom: pad.bottom + 92, child: _missing(store)),
+                    // Between two memories shown one at a time.
+                    Positioned.fill(
+                      key: const ValueKey('veil'),
+                      child: IgnorePointer(child: FadeTransition(opacity: _veil, child: const ColoredBox(color: dark))),
+                    ),
                     if (tools > 0)
                       Positioned(left: wide + 16, right: wide + 16, bottom: pad.bottom + 26, child: Opacity(opacity: tools, child: _bar(store, today, up, t)))
                     else if (playing)
@@ -770,26 +826,33 @@ class _ValleyPageState extends State<ValleyPage> with TickerProviderStateMixin, 
           ),
         ),
         if (first != null)
-          Semantics(
-            button: true,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => _openId(first.id),
-              child: Padding(
-                padding: const EdgeInsets.only(top: 10, bottom: 2),
-                child: Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(text: 'On this day in ${first.date.year}  ', style: Txt.sans(14, color: flame, weight: FontWeight.w600)),
-                      TextSpan(text: first.text.trim().isEmpty ? 'a day you kept' : first.text.trim().replaceAll('\n', ' ')),
-                    ],
+          Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => _openId(first.id),
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 10, bottom: 2),
+                      child: Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(text: 'On this day in ${first.date.year}  ', style: Txt.sans(14, color: flame, weight: FontWeight.w600)),
+                            TextSpan(text: first.text.trim().isEmpty ? 'a day you kept' : first.text.trim().replaceAll('\n', ' ')),
+                          ],
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Txt.serif(15, color: cream, height: 1.4),
+                      ),
+                    ),
                   ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: Txt.serif(15, color: cream, height: 1.4),
                 ),
               ),
-            ),
+              HushButton(first, color: cream),
+            ],
           ),
       ],
     );
@@ -1018,9 +1081,10 @@ class _ValleyPageState extends State<ValleyPage> with TickerProviderStateMixin, 
     _clock?.cancel();
     _wish?.cancel();
     _breath?.cancel();
+    _tour?.cancel();
     ValleyGate.steady();
     _m.dispose();
-    for (final c in [_up, _low, _near, _desk, _tall, _fresh, _play]) {
+    for (final c in [_up, _low, _near, _desk, _tall, _fresh, _play, _veil]) {
       c.dispose();
     }
     _world?.dispose();

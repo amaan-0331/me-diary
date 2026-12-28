@@ -3,6 +3,28 @@ import 'dart:math' as math;
 
 import 'package:flutter/scheduler.dart';
 
+/// A life told in at most [most] memories, for when it can't be flown
+/// through: the first one, the [big] days, enough of the rest to leave no long
+/// gaps, and today (0) last. [count] is how many places there are to stand.
+List<int> lifeInSteps(int count, Iterable<int> big, {int most = 14}) {
+  if (count < 2) return const [0];
+  final days = [...big]..sort(), keep = {0, count - 1};
+  final room = most - keep.length;
+  for (var i = 0; i < math.min(room, days.length); i++) {
+    keep.add(days[days.length <= room ? i : (i * (days.length - 1) / (room - 1)).round()]);
+  }
+  while (keep.length < math.min(most, count)) {
+    // The middle of the longest gap.
+    final at = [...keep]..sort();
+    var a = 0;
+    for (var i = 1; i < at.length - 1; i++) {
+      if (at[i + 1] - at[i] > at[a + 1] - at[a]) a = i;
+    }
+    keep.add((at[a] + at[a + 1]) ~/ 2);
+  }
+  return [...keep]..sort((a, b) => b.compareTo(a));
+}
+
 /// Where you are among your memories (0 is today, 3 is the third one back),
 /// and everything that moves you: a finger, a flick, the two buttons.
 ///

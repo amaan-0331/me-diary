@@ -207,6 +207,15 @@ void main() {
       expect(mayNudgeTo(store, who('Nana'), now), isTrue);
     });
 
+    test('nobody, and no memory, you asked not to be brought up', () {
+      final n = pickNudge(store, talkSoFar: 'work was rough')!;
+      store.hushEntry(n.entry.id, true);
+      expect(pickNudge(store, talkSoFar: 'work was rough')?.entry.id, isNot(n.entry.id));
+      store.hushEntry(n.entry.id, false);
+      store.hushPerson(n.person.id, true);
+      expect(pickNudge(store, talkSoFar: 'work was rough')?.person.id, isNot(n.person.id));
+    });
+
     test('not someone already in the talk, and nobody without lighter days', () {
       expect(pickNudge(store, talkSoFar: 'I miss Nana'), isNull);
       // Even with light entries, someone who has died is never suggested.

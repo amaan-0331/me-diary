@@ -87,6 +87,42 @@ void main() {
 
   String id(String name) => store.people.firstWhere((p) => p.name == name).id;
 
+  testWidgets('on this day: not this one, undo, and having it back', (t) async {
+    await app(t);
+    final e = store.onThisDay(DateTime.now()).single, who = store.person(e.people.first)!;
+    Future<void> ask(String choice) async {
+      await t.tap(find.byTooltip('Don’t bring this up'));
+      await t.pumpAndSettle();
+      expect(find.text('Don’t bring this up?'), findsOneWidget);
+      if (choice == 'Not this memory') await _shot(t, '01b-hush');
+      await t.tap(find.text(choice));
+      await t.pumpAndSettle();
+      expect(find.textContaining('ON THIS DAY'), findsNothing);
+    }
+
+    await ask('Not this memory');
+    await t.tap(find.text('Undo'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('ON THIS DAY'), findsOneWidget);
+
+    await ask('No memories with ${who.called}');
+    // The way back leaves by itself, and gives the buttons under it back.
+    expect(find.text('Undo'), findsOneWidget);
+    await t.pump(const Duration(seconds: 7));
+    await t.pumpAndSettle();
+    expect(find.text('Undo'), findsNothing);
+    await open(t, SettingsPage.route());
+    await t.scrollUntilVisible(find.text('Not brought up'), 200, scrollable: find.byType(Scrollable).first);
+    await t.pumpAndSettle();
+    expect(find.text('Anything with ${who.called}'), findsOneWidget);
+    await t.tap(find.text('Not brought up'));
+    await t.pumpAndSettle();
+    await _shot(t, '01c-hushed');
+    await t.tap(find.text('Bring back'));
+    await t.pumpAndSettle();
+    expect(store.onThisDay(DateTime.now()), [e]);
+  });
+
   testWidgets('diary screens', (t) async {
     await app(t);
     expect(find.text('What stayed with you today?'), findsOneWidget);

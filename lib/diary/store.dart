@@ -536,11 +536,35 @@ class DiaryStore extends ChangeNotifier {
   /// Entries on this day and month in any year, newest first.
   List<Entry> onDay(int month, int day) => [for (final e in _entries) if (e.date.month == month && e.date.day == day) e];
 
-  /// Entries on a date in an earlier year: "on this day".
+  /// Entries on a date in an earlier year, "on this day", without those you
+  /// asked not to be brought up.
   List<Entry> onThisDay(DateTime now) => [
         for (final e in _entries)
-          if (e.date.month == now.month && e.date.day == now.day && e.date.year < now.year) e,
+          if (e.date.month == now.month && e.date.day == now.day && e.date.year < now.year && comesUp(e)) e,
       ];
+
+  // Not brought up -----------------------------------------------------
+
+  static const _hushEntries = 'hushEntries', _hushPeople = 'hushPeople';
+
+  /// Entries and people the diary never brings up by itself. They're still in
+  /// it, to find and to read.
+  List<Entry> get hushedEntries => [for (final id in _ids(_hushEntries)) ?entry(id)];
+  List<Person> get hushedPeople => [for (final id in _ids(_hushPeople)) ?person(id)];
+  List<String> _ids(String key) => [...(settings[key] as List? ?? const []).whereType<String>()];
+
+  /// Whether the diary may bring [e] up by itself.
+  bool comesUp(Entry e) => !_ids(_hushEntries).contains(e.id) && !_ids(_hushPeople).any(e.people.contains);
+
+  void hushEntry(String id, bool on) => _hush(_hushEntries, id, on);
+  void hushPerson(String id, bool on) => _hush(_hushPeople, id, on);
+  void _hush(String key, String id, bool on) {
+    final ids = _ids(key)..remove(id);
+    if (on) ids.add(id);
+    ids.isEmpty ? settings.remove(key) : settings[key] = ids;
+    // Worth a backup: it should hold on your next phone too.
+    changed();
+  }
 
   /// Days of [year]/[month] that have entries.
   Set<int> daysWritten(int year, int month) => {

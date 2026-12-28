@@ -324,6 +324,18 @@ class _SettingsPageState extends State<SettingsPage> {
                     sub: store.you.since?.label ?? 'Not set: your line starts at your first entry',
                     onTap: _birthday,
                   ),
+                  if (store.hushedEntries.length + store.hushedPeople.length case final n when n > 0) ...[
+                    const SizedBox(height: 10),
+                    _Row(
+                      icon: FluentIcons.eye_off_24_regular,
+                      title: 'Not brought up',
+                      sub: [
+                        if (store.hushedEntries.isNotEmpty) _n(store.hushedEntries.length, 'memory', 'memories'),
+                        for (final p in store.hushedPeople) 'Anything with ${p.called}',
+                      ].join(', '),
+                      onTap: () => showHushed(context),
+                    ),
+                  ],
                   const SizedBox(height: 24),
                   Text('AI ON THIS PHONE', style: Txt.caps(color: Tone.faint, size: 12)),
                   const SizedBox(height: 8),

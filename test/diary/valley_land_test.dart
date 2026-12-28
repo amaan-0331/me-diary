@@ -6,6 +6,7 @@ import 'package:me_diary/diary/model.dart';
 import 'package:me_diary/diary/store.dart';
 import 'package:me_diary/diary/valley/chunk.dart';
 import 'package:me_diary/diary/valley/land.dart';
+import 'package:me_diary/diary/valley/motion.dart';
 
 import 'sample.dart';
 
@@ -88,6 +89,22 @@ void main() {
     print('land $laid ms, sowing $ready ms, a chunk $each ms, ${verts ~/ 20} points, ${(map.todayZ - map.endZ).round()} long');
     expect(map.memories.length, 5000);
     expect(each, lessThan(400));
+  });
+
+  test('a life in steps: from the first memory to today, big days in, no long gaps', () {
+    expect(lifeInSteps(1, const []), [0]);
+    expect(lifeInSteps(2, const []), [1, 0]);
+    expect(lifeInSteps(6, const [3]), [5, 4, 3, 2, 1, 0], reason: 'a short life in full');
+    final long = lifeInSteps(2500, const [3, 700, 2000]);
+    expect(long, hasLength(14));
+    expect((long.first, long.last), (2499, 0));
+    expect(long, containsAll([3, 700, 2000]));
+    for (var i = 1; i < long.length; i++) {
+      expect(long[i - 1] - long[i], inInclusiveRange(1, 400));
+    }
+    final busy = lifeInSteps(300, [for (var i = 0; i < 300; i += 2) i]);
+    expect(busy.length, lessThanOrEqualTo(14));
+    expect((busy.first, busy.last), (299, 0));
   });
 
   test('a sunset keeps the colours of feelings', () {

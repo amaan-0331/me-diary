@@ -5,7 +5,8 @@ import '../store.dart';
 /// lighter days lately, with the memory that makes them come to mind.
 ///
 /// Chosen here, not by the model (in tests the models ignored being asked).
-/// Never someone who has died, an ex, someone you drifted from, or a child.
+/// Never someone who has died, an ex, someone you drifted from, or a child,
+/// and nothing you asked not to be brought up.
 class Nudge {
   const Nudge(this.person, this.entry);
 
@@ -24,7 +25,7 @@ bool isLight(Entry e) => e.feeling != null && e.feeling!.x >= .2;
 /// Whether [p] may ever be suggested: still in your life, not an ex, not a
 /// child.
 bool mayNudgeTo(DiaryStore store, Person p, DateTime now) {
-  if (p.isYou || p.left != null) return false;
+  if (p.isYou || p.left != null || store.hushedPeople.contains(p)) return false;
   final me = store.you.id;
   for (final c in store.connections) {
     // An ex: a partnership with you that ended.
@@ -47,7 +48,7 @@ Nudge? pickNudge(DiaryStore store, {required String talkSoFar, DateTime? now}) {
   final best = <String, Entry>{};
   for (final e in store.entries) {
     final d = e.date.date;
-    if (d == null || d.isBefore(from) || d.isAfter(today) || !isLight(e)) continue;
+    if (d == null || d.isBefore(from) || d.isAfter(today) || !isLight(e) || !store.comesUp(e)) continue;
     final weight = 1 + (1 - today.difference(d).inDays / 120);
     for (final id in e.people) {
       score[id] = (score[id] ?? 0) + weight;

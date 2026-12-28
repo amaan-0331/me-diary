@@ -6,6 +6,7 @@ import 'ai/talk_page.dart';
 import 'entry_page.dart';
 import 'model.dart';
 import 'settings_page.dart';
+import 'sheets.dart';
 import 'store.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -228,7 +229,7 @@ class _OnThisDay extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+          padding: const EdgeInsets.fromLTRB(18, 4, 4, 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -236,10 +237,13 @@ class _OnThisDay extends StatelessWidget {
                 children: [
                   Expanded(child: Text('ON THIS DAY · ${entry.date.year}', style: Txt.caps(color: Tone.amber, size: 12))),
                   Text(more > 0 ? '${yearsAgo(ago)} · +$more' : yearsAgo(ago), style: Txt.sans(12, color: Tone.sub)),
+                  HushButton(entry, color: Tone.sub),
                 ],
               ),
-              const SizedBox(height: 10),
-              Text(entry.text.trim().isEmpty ? 'A photo' : entry.text.trim(), maxLines: 4, overflow: TextOverflow.ellipsis, style: Txt.serif(16)),
+              Padding(
+                padding: const EdgeInsets.only(right: 14),
+                child: Text(entry.text.trim().isEmpty ? 'A photo' : entry.text.trim(), maxLines: 4, overflow: TextOverflow.ellipsis, style: Txt.serif(16)),
+              ),
               if (people.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 Wrap(spacing: 12, children: [

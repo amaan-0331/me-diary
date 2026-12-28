@@ -144,6 +144,29 @@ void main() {
     expect(s.onThisDay(now).single.date.year, now.year - 1);
   });
 
+  test('what you ask not to be brought up isn’t, and is still in the diary', () async {
+    final dir = Directory.systemTemp.createTempSync('hush'), s = await sampleStore(dir: dir), now = DateTime.now();
+    final e = s.onThisDay(now).single, who = s.person(e.people.first)!;
+    s.hushEntry(e.id, true);
+    expect(s.onThisDay(now), isEmpty);
+    expect(s.entry(e.id), isNotNull);
+    expect(s.onDay(now.month, now.day), contains(e));
+    s.hushEntry(e.id, false);
+    expect(s.onThisDay(now), [e]);
+
+    s.hushPerson(who.id, true);
+    expect(s.onThisDay(now), isEmpty);
+    // It holds after a restart.
+    await s.flush();
+    final again = DiaryStore(dir);
+    await again.load();
+    expect(again.onThisDay(now), isEmpty);
+    expect(again.hushedPeople.single.id, who.id);
+    again.hushPerson(who.id, false);
+    expect(again.onThisDay(now).single.id, e.id);
+    expect(again.settings.keys.where((k) => k.startsWith('hush')), isEmpty);
+  });
+
   test('lines: you in the middle, roots left, partners twined', () async {
     final s = await sampleStore();
     final d = buildLines(s);
