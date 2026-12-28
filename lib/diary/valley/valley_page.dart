@@ -23,6 +23,7 @@ import '../theme.dart';
 import '../when_sheet.dart';
 import '../widgets.dart';
 import '../write_page.dart';
+import 'air.dart';
 import 'chunk.dart' show Look;
 import 'eye.dart';
 import 'land.dart';
@@ -53,6 +54,31 @@ class _ValleyPageState extends State<ValleyPage> with TickerProviderStateMixin, 
   late final _up = _dial(1500), _near = _dial(1100), _desk = _dial(750), _low = _dial(900), _tall = _dial(700), _fresh = _dial(1900)..value = 1;
   late final _play = _dial(12000)..addStatusListener((s) => s == AnimationStatus.completed ? _stop() : null);
   AnimationController _dial(int ms) => AnimationController(vsync: this, duration: Duration(milliseconds: ms))..addListener(_moved);
+
+  /// The breeze and the weather. When you stand still they draw the land by
+  /// themselves, thirty times a second: a timer and not a ticker, which would
+  /// have the whole screen drawn as often as the phone can.
+  final _air = Air(), _beat = Stopwatch()..start();
+  Timer? _breath;
+  void _breathe() {
+    if (_breath?.isActive ?? false) return;
+    _breath = Timer.periodic(const Duration(milliseconds: 33), (t) {
+      if (_dirty || _beat.elapsedMilliseconds < 28) return;
+      _draw(moving: false);
+      if (_air.resting(_weather)) t.cancel();
+    });
+  }
+
+  /// The weather where you are: between two days, some of each. Rushing past,
+  /// or looking from above, there is none.
+  Sky get _weather {
+    if (_writing || _finding || _play.isAnimating) return Sky.clear;
+    if (_reading && _at != null) return Sky.of(_at!.weather);
+    final all = _world!.stops, i = _m.u.floor().clamp(0, all.length - 1), j = math.min(i + 1, all.length - 1);
+    final a = Sky.of(all[i].memory?.weather), b = Sky.of(all[j].memory?.weather);
+    if (identical(a, b) && _m.calm == 1) return a;
+    return Sky.lerp(Sky.clear, Sky.lerp(a, b, ease(_m.u - i)), _m.calm);
+  }
 
   DiaryNav? _nav;
   Timer? _clock, _wish;
@@ -208,14 +234,20 @@ class _ValleyPageState extends State<ValleyPage> with TickerProviderStateMixin, 
     final w = _world;
     if (w == null || !mounted) return;
     if (_play.isAnimating) _m.jump((w.stops.length - 1) * (1 - _play.value));
+    if (!_still && !_writing) {
+      _air.wake();
+      _breathe();
+    }
     _dirty = true;
     setState(() {});
   }
 
   /// Works out where you look from and every light, for the frame being built.
-  void _draw() {
+  void _draw({bool moving = true}) {
     _dirty = false;
-    final w = _world!;
+    final w = _world!, dt = math.min(.1, _beat.elapsedMicroseconds / 1e6);
+    _beat.reset();
+    _still ? _air.still(_weather) : _air.advance(dt, _weather);
     final fresh = Curves.easeOutCubic.transform(_fresh.value), coming = _freshId != null && (_fresh.value < 1 || _fresh.isAnimating);
     _eye
       ..up = _up.value
@@ -226,11 +258,12 @@ class _ValleyPageState extends State<ValleyPage> with TickerProviderStateMixin, 
       ..at = _at
       ..plot = _sownAt == null ? null : _sownAt! + ((_grownAt ?? _sownAt!) - _sownAt!) * ease(_fresh.value);
     _cam = _eye.camera;
-    w.haze(ease(_up.value));
+    w.feel(_air, w.zAt(_m.u), ease(_up.value));
     w.draw(
       w.zAt(_m.u),
       _cam.position,
       up: ease(_up.value),
+      moving: moving,
       freshId: coming ? _freshId : null,
       fresh: fresh,
       focus: coming ? w.stops.elementAtOrNull(w.indexOf(_freshId!))?.memory : _at ?? _here,
@@ -443,8 +476,10 @@ class _ValleyPageState extends State<ValleyPage> with TickerProviderStateMixin, 
     if (state == AppLifecycleState.resumed) {
       _keepUp();
       _maybeWish();
+      _moved();
     } else {
       _stop();
+      _breath?.cancel();
       ValleyGate.steady();
     }
   }
@@ -879,24 +914,29 @@ class _ValleyPageState extends State<ValleyPage> with TickerProviderStateMixin, 
     );
   }
 
-  /// Names over the days that mattered, readable from a distance.
+  /// The name of the big day you're coming to, over it. One at a time, and
+  /// gone by the time you're there: its own words are below by then.
   List<Widget> _signs(Size size, double k) {
-    final lens = Lens(_cam, size), w = _world!, out = <Widget>[], used = <Rect>[], z = w.zAt(_m.u);
-    for (final (m, name) in _big.reversed) {
-      if (m.z > z + 20 || m.z < z - 140 || (w.look.only != null && !m.people.contains(w.look.only))) continue;
-      final at = w.landmarkOf(m) + vm.Vector3(0, ValleyMap.tall(m.big!) + 1, 0), far = (at - _cam.position).length;
-      if (far < 11 || far > 120) continue;
+    final lens = Lens(_cam, size), w = _world!, out = <Widget>[], z = w.zAt(_m.u);
+    var named = false;
+    for (final (m, name) in _big) {
+      if (m.z > z + 10 || (w.look.only != null && !m.people.contains(w.look.only))) continue;
+      final at = w.landmarkOf(m) + vm.Vector3(0, ValleyMap.tall(m.big!) + .6, 0), far = (at - _cam.position).length;
+      if (far > 110) break;
       final s = lens.of(at);
-      if (s == null || s.dx < 20 || s.dx > size.width - 20 || s.dy < 130) continue;
-      final r = Rect.fromCenter(center: Offset(s.dx.clamp(94, size.width - 94), s.dy - 14), width: 180, height: 26);
-      if (used.any((u) => u.overlaps(r))) continue;
-      used.add(r);
+      if (s == null) continue;
+      // Ahead of you, near enough, and well on the screen. The others wait
+      // unseen, so that each can fade in and out where it stands.
+      final on = !named && z - m.z > 5 && far < 85 && s.dx > 50 && s.dx < size.width - 50 && s.dy > 160;
+      named |= on;
       out.add(
         Positioned.fromRect(
-          rect: r,
+          key: ValueKey(m.id),
+          rect: Rect.fromCenter(center: Offset(s.dx.clamp(104, size.width - 104), s.dy - 14), width: 200, height: 26),
           child: IgnorePointer(
-            child: Opacity(
-              opacity: k * ((far - 11) / 6).clamp(0.0, 1.0) * ((120 - far) / 40).clamp(0.0, 1.0),
+            child: AnimatedOpacity(
+              opacity: on ? k : 0,
+              duration: Duration(milliseconds: _still ? 0 : 250),
               child: Text(
                 name,
                 textAlign: TextAlign.center,
@@ -977,6 +1017,7 @@ class _ValleyPageState extends State<ValleyPage> with TickerProviderStateMixin, 
     _nav?.removeListener(_onNav);
     _clock?.cancel();
     _wish?.cancel();
+    _breath?.cancel();
     ValleyGate.steady();
     _m.dispose();
     for (final c in [_up, _low, _near, _desk, _tall, _fresh, _play]) {

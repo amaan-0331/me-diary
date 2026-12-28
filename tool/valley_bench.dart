@@ -4,7 +4,7 @@
 //
 // Only the valley's own screen, over a made-up diary in memory: no backup, no
 // reports, nothing saved. `adb push` a file called "parts" into the app's own
-// files folder to run only some of small, big, still, intro, look, tune
+// files folder to run only some of small, big, still, air, intro, look, tune
 // and leaks (each about a minute). Build it under another application id before putting
 // it on a phone with a real diary. Results go to the log as "BENCH ..." lines.
 import 'dart:async';
@@ -32,7 +32,7 @@ void main() {
   runApp(const _Bench());
 }
 
-Future<DiaryStore> _diary(int many, Hour light) async {
+Future<DiaryStore> _diary(int many, Hour light, [String? sky]) async {
   final s = sampleValley(), now = DateTime.now(), ids = [for (final p in s.people) if (!p.isYou) p.id];
   if (many > 0) {
     final json = s.toJson();
@@ -44,6 +44,7 @@ Future<DiaryStore> _diary(int many, Hour light) async {
           written: now,
           text: 'An ordinary day, number $i. Tea, the long way home, a phone call.',
           people: [if (i % 3 != 0) ids[i % ids.length]],
+          weather: sky == null ? null : EntryWeather(tempC: 14, condition: sky),
           feeling: Feeling(((i * 37) % 200) / 100 - 1, ((i * 61) % 200) / 100 - 1),
         )..big = i % 90 == 0 ? Big.values[i ~/ 90 % Big.values.length] : null,
     ];
@@ -130,7 +131,7 @@ class _BenchState extends State<_Bench> {
       return '${at(.5)}/${at(.9)}/${at(.99)}/${v.last.toStringAsFixed(1)}';
     }
 
-    _say('$name: ${l.length} frames, ${(busy == 0 ? 0 : slots == 0 ? 0 : (slots - late) / busy * 1e6).toStringAsFixed(0)} fps of ${hz.round()}, land ${_landed()}, late ${slots == 0 ? 0 : (late * 100 / slots).toStringAsFixed(1)}%, longest ${worst.toStringAsFixed(0)} ms | build ${of((t) => t.buildDuration.inMicroseconds)} | raster ${of((t) => t.rasterDuration.inMicroseconds)} | rss ${ProcessInfo.currentRss >> 20}');
+    _say('$name: ${l.length} frames, ${(busy == 0 ? 0 : slots == 0 ? 0 : (slots - late) / busy * 1e6).toStringAsFixed(0)} fps of ${hz.round()}, land ${_landed()}, late ${slots == 0 ? 0 : (late * 100 / slots).toStringAsFixed(1)}%, longest ${worst.toStringAsFixed(0)} ms | build ${of((t) => t.buildDuration.inMicroseconds)} | raster ${of((t) => t.rasterDuration.inMicroseconds)} | sharpness ${_scene?.renderScale} | rss ${ProcessInfo.currentRss >> 20}');
   }
 
   // Touch ---------------------------------------------------------------------
@@ -272,6 +273,7 @@ class _BenchState extends State<_Bench> {
         await _close();
       }
       if (parts.contains('still')) await _still();
+      if (parts.contains('air')) await _air();
       if (parts.contains('intro')) await _intro();
       if (parts.contains('look')) await _look();
       if (parts.contains('tune')) await _tuning();
@@ -364,16 +366,35 @@ class _BenchState extends State<_Bench> {
     return out;
   }
 
-  /// Nothing should be drawn while nothing moves.
+  /// Nothing should be drawn while nothing moves, once the air has settled.
   Future<void> _still() async {
     for (final many in [0, 2500]) {
       await _open(await _diary(many, many == 0 ? Hour.dusk : Hour.night));
-      for (var i = 0; i < 12; i++) {
+      for (var i = 0; i < 20; i++) {
         _frames.clear();
         await _wait(1000);
         final s = _scene!;
         _say('at rest $i: ${_frames.length} frames, ${SchedulerBinding.instance.transientCallbackCount} tickers, ${s.root.children.first.children.length} pieces');
       }
+      await _close();
+    }
+  }
+
+  /// Walking to a memory and standing there, on a clear day and in the rain.
+  Future<void> _air() async {
+    for (final sky in ['clear', 'storm', 'snow']) {
+      await _open(await _diary(2500, Hour.dusk, sky));
+      await _tap('Earlier memory');
+      await _wait(1500);
+      await _time('$sky walk', () async {
+        for (var i = 0; i < 5; i++) {
+          await _tap('Earlier memory');
+          await _wait(600);
+        }
+      });
+      // Held down: never at rest, where it is drawn less often on purpose.
+      await _time('$sky on and on', () => _tap('Earlier memory', 3000), rest: 0);
+      await _time('$sky stand', () => _wait(3500), rest: 0);
       await _close();
     }
   }

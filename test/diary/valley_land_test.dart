@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' show Color, HSVColor;
 import 'package:me_diary/diary/model.dart';
 import 'package:me_diary/diary/store.dart';
 import 'package:me_diary/diary/valley/chunk.dart';
@@ -87,6 +88,18 @@ void main() {
     print('land $laid ms, sowing $ready ms, a chunk $each ms, ${verts ~/ 20} points, ${(map.todayZ - map.endZ).round()} long');
     expect(map.memories.length, 5000);
     expect(each, lessThan(400));
+  });
+
+  test('a sunset keeps the colours of feelings', () {
+    double hue(Hour h, double x, double y) {
+      final l = lights[h]!, c = Shade(l).of(lin(fieldColor(Feeling(x, y))), 0, 1, 0, 1, l.holds), most = [c.x, c.y, c.z].reduce((a, b) => a > b ? a : b);
+      return HSVColor.fromColor(Color.from(alpha: 1, red: c.x / most, green: c.y / most, blue: c.z / most)).hue;
+    }
+
+    for (final (x, y) in const [(.9, .8), (.8, -.7), (-.8, -.7), (-.8, .8)]) {
+      final off = (hue(Hour.dusk, x, y) - hue(Hour.day, x, y)).abs();
+      expect(off > 180 ? 360 - off : off, lessThan(15), reason: '$x, $y');
+    }
   });
 
   test('big days are kept with the entry', () {

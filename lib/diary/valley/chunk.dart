@@ -79,21 +79,24 @@ class Shade {
   final Light light;
   final vm.Vector3 _d, _sun, _shade;
 
-  vm.Vector3 of(vm.Vector3 b, double nx, double ny, double nz, [double boost = 1]) {
+  /// With [holds], that much of the light is plain light of the same strength.
+  vm.Vector3 of(vm.Vector3 b, double nx, double ny, double nz, [double boost = 1, double holds = 0]) {
     final l = math.sqrt(nx * nx + ny * ny + nz * nz), y = ny / l;
     final d = (nx * _d.x + ny * _d.y + nz * _d.z) / l * .75 + .25, k = d <= 0 ? 0.0 : math.pow(d, 1.2).toDouble(), f = .55 + .45 * y;
-    return vm.Vector3(b.x * (_sun.x * k + _shade.x * f), b.y * (_sun.y * k + _shade.y * f), b.z * (_sun.z * k + _shade.z * f)) * boost;
+    final r = _sun.x * k + _shade.x * f, g = _sun.y * k + _shade.y * f, u = _sun.z * k + _shade.z * f, plain = (r + g + u) / 3;
+    double lit(double v) => (v + (plain - v) * holds) * boost;
+    return vm.Vector3(b.x * lit(r), b.y * lit(g), b.z * lit(u));
   }
 
-  vm.Vector3 ground(ValleyMap m, vm.Vector3 b, double x, double z, [double boost = 1]) {
+  vm.Vector3 ground(ValleyMap m, vm.Vector3 b, double x, double z, [double boost = 1, double holds = 0]) {
     const e = .8;
-    return of(b, m.ground(x - e, z) - m.ground(x + e, z), 2 * e, m.ground(x, z - e) - m.ground(x, z + e), boost);
+    return of(b, m.ground(x - e, z) - m.ground(x + e, z), 2 * e, m.ground(x, z - e) - m.ground(x, z + e), boost, holds);
   }
 }
 
 /// One stretch of the valley, [size] deep.
 class Chunk {
-  Chunk(this.index, this.land, this.fields, this.paths, this.stands, this.trees, this.lanterns);
+  Chunk(this.index, this.land, this.fields, this.paths, this.stands, this.crowns, this.trees, this.lanterns);
 
   static const size = 48.0;
 
@@ -103,6 +106,10 @@ class Chunk {
 
   final int index;
   final Shape land, fields, paths, stands;
+
+  /// The trees of big days and where they stand, each on its own so that it
+  /// can move in the wind.
+  final List<(double, double, double, Shape)> crowns;
 
   /// x, y, z, turn, width, height of each tree.
   final Float32List trees;
@@ -129,7 +136,7 @@ class Shaper {
 
   Chunk build(int index) {
     final z0 = Chunk.near(index), z1 = z0 - Chunk.size;
-    return Chunk(index, _land(z0), _fields(z0, z1), _paths(z0, z1), _stands(z0, z1), _trees(index, z0, z1), _lanterns(z0, z1));
+    return Chunk(index, _land(z0), _fields(z0, z1), _paths(z0, z1), _stands(z0, z1), _crowns(z0, z1), _trees(index, z0, z1), _lanterns(z0, z1));
   }
 
   bool _dim(Memory m) => look.only != null && !m.people.contains(look.only);
@@ -195,21 +202,21 @@ class Shaper {
         if (here == null && (settled == 0 || hash(c + 31, r) > settled)) continue;
         final za = near - .22, zb = _rowZ(c, r + 1) + .22;
         if (here == null) {
-          _field(a, c, za, zb, _fallowLin[(hash(c, r + 5) * _fallow.length).floor()], hash(r, c) > .5, 1, .86, 2);
+          _field(a, c, za, zb, _fallowLin[(hash(c, r + 5) * _fallow.length).floor()], hash(r, c) > .5, 1, .86, 2, shade.light.holds * .6);
           continue;
         }
         final deep = (zb - za) / here.length;
         for (final (i, m) in here.indexed) {
           final dim = _dim(m), k = dim ? .5 : fields;
           final calm = m.color == straw || m.color.g > m.color.r * .8;
-          _field(a, c, za + deep * i, za + deep * (i + 1) + (i < here.length - 1 ? .12 : 0), dim ? _fallowLin[2] : lin(m.color), here.length == 1 && calm, k * 1.12, k * .72, 3);
+          _field(a, c, za + deep * i, za + deep * (i + 1) + (i < here.length - 1 ? .12 : 0), dim ? _fallowLin[2] : lin(m.color), here.length == 1 && calm, k * 1.12, k * .72, 3, dim ? 0 : shade.light.holds);
         }
       }
     }
     return a.build();
   }
 
-  void _field(ShapeBuilder a, int c, double za, double zb, vm.Vector3 base, bool along, double even, double odd, int sub) {
+  void _field(ShapeBuilder a, int c, double za, double zb, vm.Vector3 base, bool along, double even, double odd, int sub, [double holds = 0]) {
     final nz = math.max(2, ((za - zb) / .44).round()), n = along ? 12 : nz;
     // Each furrow is its own strip, so the ribs stay crisp.
     for (var i = 0; i < n; i++) {
@@ -218,7 +225,7 @@ class Shaper {
       for (var s = 0; s <= sub; s++) {
         int at(double u, double v) {
           final z = za + (zb - za) * v, xa = _colX(c, z) + .2, x = xa + (_colX(c + 1, z) - .2 - xa) * u;
-          return a.v(x, map.ground(x, z) + .1, z, shade.ground(map, base, x, z, k));
+          return a.v(x, map.ground(x, z) + .1, z, shade.ground(map, base, x, z, k, holds));
         }
 
         final nl = along ? at(i / n, s / sub) : at(s / sub, i / n), nr = along ? at((i + 1) / n, s / sub) : at(s / sub, (i + 1) / n);
@@ -253,11 +260,25 @@ class Shaper {
     final (i0, i1) = map.between(z0, z1);
     for (var i = i0; i < i1; i++) {
       final m = map.memories[i];
-      if (m.big == null) continue;
+      if (m.big == null || m.big == Big.tree) continue;
       final (x, z) = map.landmark(m);
       landmark(a, shade, look.hour, m.big!, m.color, vm.Vector3(x, map.ground(x, z), z), dim: _dim(m));
     }
     return a.build();
+  }
+
+  List<(double, double, double, Shape)> _crowns(double z0, double z1) {
+    final (i0, i1) = map.between(z0, z1);
+    final out = <(double, double, double, Shape)>[];
+    for (var i = i0; i < i1; i++) {
+      final m = map.memories[i];
+      if (m.big != Big.tree) continue;
+      final (x, z) = map.landmark(m);
+      final a = ShapeBuilder();
+      landmark(a, shade, look.hour, Big.tree, m.color, vm.Vector3.zero(), dim: _dim(m));
+      out.add((x, map.ground(x, z), z, a.build()));
+    }
+    return out;
   }
 
   Float32List _trees(int index, double z0, double z1) {
@@ -395,8 +416,9 @@ void landmark(ShapeBuilder a, Shade shade, Hour hour, Big kind, Color color, vm.
   }
 }
 
-/// A small fire beside today, to sit at and talk things through.
-void campfire(ShapeBuilder a, Shade shade, vm.Vector3 o) {
+/// A small fire beside today, to sit at and talk things through: its wood and
+/// stones, or with [flames] only what burns, which moves.
+void campfire(ShapeBuilder a, Shade shade, vm.Vector3 o, {bool flames = false}) {
   void prism(List<double> from, List<double> to, double r, Color c, {bool glow = false}) {
     final d = vm.Vector3(to[0] - from[0], to[1] - from[1], to[2] - from[2])..normalize();
     final s = d.cross(vm.Vector3(0, 1, .01))..normalize(), u = s.cross(d);
@@ -409,13 +431,16 @@ void campfire(ShapeBuilder a, Shade shade, vm.Vector3 o) {
     }
   }
 
+  if (flames) {
+    prism([0, .12, 0], [.03, 1.0, 0], .2, const Color(0xFFFF9A4D), glow: true);
+    prism([.05, .1, .1], [-.05, .68, .12], .13, const Color(0xFFFFD58A), glow: true);
+    return;
+  }
   const wood = Color(0xFF7A5140);
   for (var i = 0; i < 5; i++) {
     final p = i / 5 * math.pi * 2 + .4;
     prism([math.cos(p) * .62, .08, math.sin(p) * .62], [math.cos(p) * -.05, .42, math.sin(p) * -.05], .085, wood);
   }
-  prism([0, .12, 0], [.03, 1.0, 0], .2, const Color(0xFFFF9A4D), glow: true);
-  prism([.05, .1, .1], [-.05, .68, .12], .13, const Color(0xFFFFD58A), glow: true);
   for (var i = 0; i < 9; i++) {
     final p = i / 9 * math.pi * 2, x = math.cos(p) * .95, z = math.sin(p) * .95;
     prism([x, .02, z], [x, .2, z], .15, const Color(0xFFB9A8A6));

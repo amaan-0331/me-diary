@@ -22,21 +22,21 @@ DiaryStore sampleValley({DateTime? now}) {
   final s = sampleFamily(now: now), today = now ?? DateTime.now(), y = today.year;
   final who = {for (final p in s.people) p.name: p.id};
   var n = 0;
-  void write(FuzzyDate d, String text, List<String> people, double x, double yy, [Big? big]) => s.putEntry(
-    Entry(id: 'valley${n++}', date: d, written: today, text: text, people: [for (final p in people) who[p]!], feeling: Feeling(x, yy))..big = big,
+  void write(FuzzyDate d, String text, List<String> people, double x, double yy, [Big? big, String? sky]) => s.putEntry(
+    Entry(id: 'valley${n++}', date: d, written: today, text: text, people: [for (final p in people) who[p]!], feeling: Feeling(x, yy), weather: sky == null ? null : EntryWeather(tempC: 14, condition: sky))..big = big,
   );
   FuzzyDate ago(int days) => FuzzyDate.of(DateTime(y, today.month, today.day - days));
   write(ago(2), 'Sami learned the word “moon”. Everything is the moon now.', ['Sami', 'Imran'], .8, .5);
-  write(ago(9), 'Rain all day. Read on the floor with the window open.', [], .6, -.6);
+  write(ago(9), 'Rain all day. Read on the floor with the window open.', [], .6, -.6, null, 'rain');
   write(ago(23), 'Mum’s kitchen, Dad’s terrible jokes. I laughed until I couldn’t breathe.', ['Mum', 'Dad'], .9, .7);
   write(ago(48), 'A hard week. Zara called and just stayed on the line.', ['Zara'], -.5, -.3);
   write(ago(80), 'First swim of the year. Cold, then perfect.', ['Imran'], .7, .8);
   write(ago(120), 'The new flat. We ate dinner on boxes.', ['Imran', 'Sami'], .7, .6, Big.house);
-  write(ago(210), 'Fog so thick the street disappeared.', [], .2, -.7);
+  write(ago(210), 'Fog so thick the street disappeared.', [], .2, -.7, null, 'fog');
   write(ago(300), 'Zara finished her degree.', ['Zara', 'Mum', 'Dad'], .9, .6);
   write(FuzzyDate.month(y - 2, 3), 'Sami walked to me across the whole room.', ['Sami'], .9, .8);
   write(FuzzyDate.month(y - 3, 9), 'Sami was born.', ['Sami', 'Imran'], .9, .9, Big.tree);
-  write(FuzzyDate.month(y - 5, 6), 'We got married in the rain.', ['Imran', 'Mum', 'Dad', 'Zara'], .95, .8, Big.arch);
+  write(FuzzyDate.month(y - 5, 6), 'We got married in the rain.', ['Imran', 'Mum', 'Dad', 'Zara'], .95, .8, Big.arch, 'rain');
   write(FuzzyDate.month(y - 7, 2), 'Goodbye, Nani.', ['Nani', 'Mum'], -.8, -.6, Big.pond);
   return s;
 }

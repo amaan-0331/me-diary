@@ -60,17 +60,21 @@ enum Hour {
 }
 
 class Light {
-  const Light(this.zenith, this.horizon, this.sun, this.shade, this.dir, this.fog, this.fogDensity, this.lamp, this.sunDisk, this.fields, this.stars);
+  const Light(this.zenith, this.horizon, this.sun, this.shade, this.dir, this.fog, this.fogDensity, this.lamp, this.sunDisk, this.fields, this.stars, this.holds);
 
   final Color zenith, horizon, sun, shade, fog;
   final (double, double, double) dir;
   final double fogDensity, lamp, sunDisk, fields, stars;
+
+  /// How far a feeling's colour holds against the colour of the light, from 0
+  /// to 1: a low sun would turn calm green and heavy blue into the same grey.
+  final double holds;
 }
 
 const lights = {
-  Hour.dusk: Light(Color(0xFF2B2466), Color(0xFFFFB27E), Color(0xFFFFCDA0), Color(0xFF7A5794), (-.16, .12, -.98), Color(0xFFC77796), .0042, 1, 5, .95, .28),
-  Hour.night: Light(Color(0xFF070A20), Color(0xFF39437F), Color(0xFF8FA0E0), Color(0xFF1C2150), (.4, .5, -.75), Color(0xFF2A3268), .0044, 1.25, 1.2, .62, 1),
-  Hour.day: Light(Color(0xFF3F8AD2), Color(0xFFDDEFF6), Color(0xFFFFF6E0), Color(0xFF7FA0B8), (-.5, .7, -.4), Color(0xFFC7DEE8), .0042, .45, 6, 1.1, 0),
+  Hour.dusk: Light(Color(0xFF2B2466), Color(0xFFFFB27E), Color(0xFFFFCDA0), Color(0xFF7A5794), (-.16, .12, -.98), Color(0xFFC77796), .0042, 1, 5, 1.4, .28, .8),
+  Hour.night: Light(Color(0xFF070A20), Color(0xFF39437F), Color(0xFF8FA0E0), Color(0xFF1C2150), (.4, .5, -.75), Color(0xFF2A3268), .0044, 1.25, 1.2, .62, 1, 0),
+  Hour.day: Light(Color(0xFF3F8AD2), Color(0xFFDDEFF6), Color(0xFFFFF6E0), Color(0xFF7FA0B8), (-.5, .7, -.4), Color(0xFFC7DEE8), .0042, .45, 6, 1.1, 0, 0),
 };
 
 vm.Vector3 lin(Color c) {
@@ -101,13 +105,16 @@ const ownPath = Color(0xFFFFF0D8);
 /// One entry in the valley: a lantern beside your path, and its field beside
 /// the path of whoever was there.
 class Memory {
-  const Memory({required this.id, required this.t, required this.z, required this.x, required this.fieldX, required this.color, required this.people, this.big});
+  const Memory({required this.id, required this.t, required this.z, required this.x, required this.fieldX, required this.color, required this.people, this.big, this.weather});
 
   final String id;
   final double t, z, x, fieldX;
   final Color color;
   final List<String> people;
   final Big? big;
+
+  /// What the sky was doing, when that was kept with the entry.
+  final String? weather;
 }
 
 /// Someone's path, sampled every [step] from [z0] (furthest back) forward.
@@ -225,6 +232,7 @@ class ValleyMap {
         color: fieldColor(e.feeling),
         people: who,
         big: e.big,
+        weather: e.weather?.condition,
       ));
     }
     return map;
