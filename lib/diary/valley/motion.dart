@@ -26,7 +26,9 @@ List<int> lifeInSteps(int count, Iterable<int> big, {int most = 14}) {
 }
 
 /// Where you are among your memories (0 is today, 3 is the third one back),
-/// and everything that moves you: a finger, a flick, the two buttons.
+/// and everything that moves you: a finger, a flick, the two buttons. Later is
+/// ahead of you, so pulling the land down towards you brings what came next,
+/// the same way as on the Life page.
 ///
 /// They all push the same target, and the eye follows it on a soft spring, so
 /// nothing ever starts or stops with a jerk whatever is doing the pushing.
@@ -96,7 +98,7 @@ class Motion {
       _finger += (dy.abs() / ms * 1000 - _finger) * (1 - math.exp(-ms / 90));
     }
     _last = now;
-    _to = (_to + dy / _width * _gain).clamp(0.0, _end);
+    _to = (_to - dy / _width * _gain).clamp(0.0, _end);
     _wake();
   }
 
@@ -110,7 +112,7 @@ class Motion {
       _to = (d.abs() > .22 ? (d > 0 ? _to.ceilToDouble() : _to.floorToDouble()) : _to.roundToDouble()).clamp(0, _end);
       if (d.abs() > .22 && (_to - u).abs() < .22) _to = _to.roundToDouble();
     } else {
-      _coast = speed / _width * _gain * .42;
+      _coast = -speed / _width * _gain * .42;
     }
     _wake();
   }

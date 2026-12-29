@@ -15,6 +15,7 @@ import 'model.dart';
 import 'sheets.dart';
 import 'store.dart';
 import 'theme.dart';
+import 'look_picker.dart';
 import 'valley/land.dart' show Hour;
 import 'valley/on.dart';
 import 'valley/valley_intro.dart';
@@ -266,6 +267,22 @@ class _SettingsPageState extends State<SettingsPage> {
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
                 children: [
                   const UpdateRow(),
+                  Text('HOW YOUR DIARY LOOKS', style: Txt.caps(color: Tone.faint, size: 12)),
+                  const SizedBox(height: 8),
+                  ValueListenableBuilder(
+                    valueListenable: ValleyGate.state,
+                    builder: (context, state, _) => Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        LookPicker(store: store, state: state),
+                        if (store.settings[valleyKey] == true && state != ValleyState.unsupported && state != ValleyState.crashed) ...[
+                          const SizedBox(height: 10),
+                          _ValleyCard(store: store),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 24),
                   Text('BACKUP', style: Txt.caps(color: Tone.faint, size: 12)),
                   const SizedBox(height: 8),
                   ValueListenableBuilder(
@@ -340,10 +357,6 @@ class _SettingsPageState extends State<SettingsPage> {
                   Text('AI ON THIS PHONE', style: Txt.caps(color: Tone.faint, size: 12)),
                   const SizedBox(height: 8),
                   ListenableBuilder(listenable: Ai.instance, builder: (context, _) => _AiCard(onRemove: _removeAi)),
-                  const SizedBox(height: 24),
-                  Text('EXPERIMENTAL', style: Txt.caps(color: Tone.faint, size: 12)),
-                  const SizedBox(height: 8),
-                  ValueListenableBuilder(valueListenable: ValleyGate.state, builder: (context, state, _) => _ValleyCard(store: store, state: state)),
                   const SizedBox(height: 24),
                   Text('REPORTS', style: Txt.caps(color: Tone.faint, size: 12)),
                   const SizedBox(height: 8),
@@ -463,25 +476,14 @@ class _AiCard extends StatelessWidget {
   }
 }
 
-/// The valley instead of the tabs: off until you've seen what it is.
+/// What there is to choose about 3D, once you have it.
 class _ValleyCard extends StatelessWidget {
-  const _ValleyCard({required this.store, required this.state});
+  const _ValleyCard({required this.store});
 
   final DiaryStore store;
-  final ValleyState state;
-
-  Future<void> _turn(BuildContext context, bool on) async {
-    if (!on) return store.setSetting(valleyKey, null);
-    final nav = Navigator.of(context), yes = await nav.push(ValleyIntro.route());
-    if (yes != true) return;
-    store.setSetting(valleyKey, true);
-    // Straight there.
-    nav.popUntil((r) => r.isFirst);
-  }
 
   @override
   Widget build(BuildContext context) {
-    final on = store.settings[valleyKey] == true;
     final light = Hour.values.asNameMap()[store.settings[valleyLightKey]];
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
@@ -489,22 +491,8 @@ class _ValleyCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _Setting(
-            title: 'The valley',
-            value: switch (state) {
-              ValleyState.unsupported when on => 'This phone can’t draw it, so you have the usual pages',
-              ValleyState.crashed when on => 'It stopped twice while opening, so you have the usual pages',
-              _ => on ? 'On · your diary is a place you walk through' : 'Your diary as a place you walk through',
-            },
-            trailing: Switch(value: on, activeTrackColor: Tone.amber, onChanged: (v) => _turn(context, v)),
-            onTap: () => _turn(context, !on),
-          ),
-          if (on && (state == ValleyState.crashed || state == ValleyState.unsupported))
-            _Setting(title: 'Try it again', value: 'It may have been a one-off', onTap: ValleyGate.again)
-          else if (on) ...[
-            _Setting(title: 'Light', value: light?.label ?? 'Follows the day', onTap: () => _light(context, light)),
-            _Setting(title: 'How it works', value: 'See the introduction again', onTap: () => Navigator.push(context, ValleyIntro.route(again: true))),
-          ],
+          _Setting(title: 'Light', value: light?.label ?? 'Follows the day', onTap: () => _light(context, light)),
+          _Setting(title: 'How it works', value: 'See the introduction again', onTap: () => Navigator.push(context, ValleyIntro.route(again: true))),
         ],
       ),
     );

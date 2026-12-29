@@ -58,13 +58,21 @@ class Eye {
     double own(double on) => map.ownX(zu - on);
     final x = own(0) * .85, ahead = own(16) * .5 + own(5) * .5, lift = (1 - motion.calm) * 1.9;
     final gp = vm.Vector3(x, map.ground(x, z0 + 9) + 4.6 + lift, z0 + 9.5), gt = vm.Vector3(x + (ahead - x) * .5, map.ground(x, z0 - 20) + 1.2, z0 - 24);
+    // At today you stand a little higher, to see out over what's still open.
+    final edge = ease((1 - motion.u).clamp(0.0, 1.0)) * (1 - k);
+    gp
+      ..y += 3.6 * edge
+      ..z += 7 * edge;
+    gt.y += .6 * edge;
     // A day that mattered opens out in front of you: a step back and up.
     final big = _big * (1 - k);
     gp
       ..y += .7 * big
       ..z += 2.2 * big;
     gt.y += 1.5 * big;
-    final o = 34 - 24 * motion.u.clamp(0.0, 1.0) - 33 * low;
+    // From above, where you are is a little over the middle, as on the Life
+    // page: what came before lies below it.
+    final o = -7.0 - 16 * low;
     final ap = vm.Vector3(1, 104, z0 + 12 - o), at0 = vm.Vector3(1, 0, z0 - 8 - o), hk = math.pow(k, 1.6).toDouble();
     var p = vm.Vector3(gp.x + (ap.x - gp.x) * k, gp.y + (ap.y - gp.y) * hk, gp.z + (ap.z - gp.z) * k), g = gt + (at0 - gt) * k;
     void lean(double by, vm.Vector3 pos, vm.Vector3 to) {
@@ -84,7 +92,7 @@ class Eye {
       final q = plot ?? world.plot, own = map.ownX(q.z), dx = q.x - own, b = Curves.easeInOutCubic.transform(tall);
       // The plot sits in the strip above the words; something tall on it
       // needs a few steps back to be seen whole.
-      final pos = vm.Vector3(own + dx * .8, q.y + 4.3, q.z + 8.6), to = vm.Vector3(q.x, q.y - 2.2, q.z);
+      final pos = vm.Vector3(own + dx * .8, q.y + 4.3, q.z + 8.6), to = vm.Vector3(q.x, q.y - 4.7, q.z);
       lean(
         Curves.easeInOutCubic.transform(desk),
         pos + (vm.Vector3(own + dx * .55, q.y + 5, q.z + 17) - pos) * b,

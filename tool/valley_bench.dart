@@ -4,8 +4,8 @@
 //
 // Only the valley's own screen, over a made-up diary in memory: no backup, no
 // reports, nothing saved. `adb push` a file called "parts" into the app's own
-// files folder to run only some of small, big, still, air, intro, look, tune
-// and leaks (each about a minute). Build it under another application id before putting
+// files folder to run only some of small, big, still, air, intro, look, tune,
+// leaks and life (the 2D page) (each about a minute). Build it under another application id before putting
 // it on a phone with a real diary. Results go to the log as "BENCH ..." lines.
 import 'dart:async';
 import 'dart:convert';
@@ -17,6 +17,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_scene/scene.dart' show AntiAliasingMode, Scene, SceneView;
 import 'package:material_ui/material_ui.dart';
+import 'package:me_diary/diary/lines/engine.dart';
+import 'package:me_diary/diary/lines/lines_page.dart';
 import 'package:me_diary/diary/model.dart';
 import 'package:me_diary/diary/store.dart';
 import 'package:me_diary/diary/theme.dart';
@@ -72,6 +74,7 @@ class _BenchState extends State<_Bench> {
   DiaryStore? _store;
   late final _made = sampleValley();
   var _run = 0;
+  bool _flat = false;
   String _doing = 'Getting ready…';
 
   @override
@@ -93,7 +96,7 @@ class _BenchState extends State<_Bench> {
     return DiaryScope(
       key: ValueKey(_run),
       store: s,
-      child: MaterialApp(navigatorKey: _nav, debugShowCheckedModeBanner: false, theme: diaryTheme(), onGenerateRoute: (_) => diaryRoute((_) => const ValleyPage(), name: '/diary')),
+      child: MaterialApp(navigatorKey: _nav, debugShowCheckedModeBanner: false, theme: diaryTheme(), onGenerateRoute: (_) => diaryRoute((_) => _flat ? const Scaffold(body: LinesPage()) : const ValleyPage(), name: '/diary')),
     );
   }
 
@@ -272,6 +275,7 @@ class _BenchState extends State<_Bench> {
         await _suite(name, s);
         await _close();
       }
+      if (parts.contains('life')) await _life();
       if (parts.contains('still')) await _still();
       if (parts.contains('air')) await _air();
       if (parts.contains('intro')) await _intro();
@@ -295,21 +299,21 @@ class _BenchState extends State<_Bench> {
         await _wait(650);
       }
     });
-    await _time('$n slow drag', () => _drag(mid, mid + const Offset(0, 300), 3000));
+    await _time('$n slow drag', () => _drag(mid + const Offset(0, 150), mid - const Offset(0, 150), 3000));
     await _time('$n flick', () async {
       for (var i = 0; i < 4; i++) {
-        await _drag(mid - const Offset(0, 150), mid + const Offset(0, 200), 110);
+        await _drag(mid + const Offset(0, 200), mid - const Offset(0, 150), 110);
         await _wait(900);
       }
     }, rest: 2500);
     await _time('$n hold', () => _tap('Later memory', 4500), rest: 2500);
-    await _drag(mid - const Offset(0, 150), mid + const Offset(0, 200), 110);
+    await _drag(mid + const Offset(0, 200), mid - const Offset(0, 150), 110);
     await _wait(1500);
     await _time('$n today', () => _tap('Today'), rest: 3000);
     await _time('$n rise', () => _tap('See it all'), rest: 2500);
     await _time('$n above flick', () async {
       for (var i = 0; i < 3; i++) {
-        await _drag(mid - const Offset(0, 150), mid + const Offset(0, 200), 110);
+        await _drag(mid + const Offset(0, 200), mid - const Offset(0, 150), 110);
         await _wait(900);
       }
     }, rest: 2500);
@@ -353,6 +357,59 @@ class _BenchState extends State<_Bench> {
       await _wait(6000);
       await _tap('Stop here');
     }, rest: 2000);
+  }
+
+  /// The 2D page: the same touches, on a small diary and on fourteen years of one.
+  Future<void> _life() async {
+    _flat = true;
+    for (final (n, many) in const [('life small', 0), ('life big', 2500)]) {
+      final s = await _diary(many, Hour.dusk);
+      setState(() {
+        _store = s;
+        _run++;
+      });
+      await _wait(1500);
+      if (!mounted) return;
+      final mid = MediaQuery.sizeOf(context).center(Offset.zero);
+      Future<void> flicks(double way) async {
+        for (var i = 0; i < 3; i++) {
+          await _drag(mid + Offset(0, 150 * way), mid - Offset(0, 150 * way), 110);
+          await _wait(1100);
+        }
+      }
+
+      await _time('$n still', () => _wait(1500), rest: 0);
+      await _time('$n step', () async {
+        for (var i = 0; i < 4; i++) {
+          await _tap('Earlier memory');
+          await _wait(600);
+        }
+      }, rest: 300);
+      await _time('$n slow drag', () => _drag(mid + const Offset(0, 150), mid - const Offset(0, 150), 2000), rest: 500);
+      await _time('$n flick', () => flicks(1), rest: 500);
+      await _time('$n pinch out', () => _drag(mid - const Offset(140, 140), mid - const Offset(8, 8), 700, from2: mid + const Offset(140, 140), to2: mid + const Offset(8, 8)), rest: 300);
+      await _time('$n far flick', () => flicks(-1), rest: 500);
+      for (var i = 0; i < 2; i++) {
+        await _drag(mid - const Offset(140, 140), mid - const Offset(8, 8), 300, from2: mid + const Offset(140, 140), to2: mid + const Offset(8, 8));
+      }
+      await _time('$n furthest drag', () => _drag(mid - const Offset(0, 120), mid + const Offset(0, 150), 1500), rest: 300);
+      LinesController? c;
+      void look(Element e) {
+        if (e.widget case final LinesView v) c = v.controller;
+        e.visitChildren(look);
+      }
+
+      WidgetsBinding.instance.rootElement!.visitChildren(look);
+      _say('$n furthest zoom ${c?.zoom.toStringAsFixed(3)}, length ${c?.room.start.round()}');
+      c?.setZoom(1);
+      await _time('$n play', () async {
+        await _tap('Play your life back');
+        await _wait(5000);
+        await _tap('Pause');
+      }, rest: 300);
+      await _close();
+    }
+    _flat = false;
   }
 
   EditableTextState? _editable() {

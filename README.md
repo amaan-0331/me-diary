@@ -38,8 +38,11 @@ Three tabs:
 - **Diary**: write about today, or place an old memory as roughly as you remember it (a day,
   a month, a year or "around").
 - **Life**: your life and your people, drawn as animated lines. Partners twine together, children
-  branch off their parents, and tagged memories light up on each person's line.
+  branch off their parents, and memories light up on the line of whoever was there, or on yours.
+  Every memory has a stretch of its own (`lib/diary/lines/room.dart`).
 - **Browse**: search, a calendar, and filters by person, place, photos and feeling.
+
+Or all of it as a valley you walk through (`lib/diary/valley/`): Settings has a 2D | 3D switch.
 
 **Write in diary**: the pencil widget (1×1), or "Write in diary" when you hold Me's icon, opens a
 card over the home screen with the keyboard up: write, add photos, people, a feeling or a place,

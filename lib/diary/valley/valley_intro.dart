@@ -61,8 +61,8 @@ typedef _Page = ({String title, String text});
 
 class _ValleyIntroState extends State<ValleyIntro> with TickerProviderStateMixin {
   static const List<_Page> _pages = [
-    (title: 'Your life, as a valley', text: 'You stand at today. Your years run back from your feet, all the way to the day you were born.'),
-    (title: 'Walk back through it', text: 'Drag slowly, or tap the arrows, to go one memory at a time. Flick, or hold an arrow, and the years rush past.'),
+    (title: 'Your life, as a valley', text: 'You stand at today, with everything you’ve lived behind you. Ahead the valley lies open, and nobody has planted a thing there yet.'),
+    (title: 'Walk through it', text: 'Drag up to go back and down to come forward, or tap the arrows, one memory at a time. Flick, or hold an arrow, and the years rush past.'),
     (title: 'Nobody walks alone', text: 'Everyone in your life has a path beside yours. From above, tap a name to see only what you shared.'),
     (title: 'What you write grows', text: 'Each entry plants a field, coloured by how you felt. Mark a big day and something stands there, visible from years away.'),
     (title: 'Still your diary', text: 'Photos, people, search, Talk and backups all work here, and your entries stay exactly as they are. Switch back in Settings whenever you like.'),
@@ -154,15 +154,16 @@ class _ValleyIntroState extends State<ValleyIntro> with TickerProviderStateMixin
     _up.animateTo(page == 2 ? 1 : 0, duration: still ? Duration.zero : null, curve: Curves.easeInOutSine);
     switch (page) {
       case 1:
-        go(1);
+        // Back a little way, and then on through what came after.
+        go(6);
         if (still) break;
-        _walk = Timer.periodic(const Duration(milliseconds: 1900), (t) => t.tick > 4 ? t.cancel() : _m.step(1));
+        _walk = Timer.periodic(const Duration(milliseconds: 1900), (t) => t.tick > 5 ? t.cancel() : _m.step(-1));
       case 2:
         go(3);
       case 3:
         // Standing just before the wedding, with the arch ahead.
         final i = w.stops.indexWhere((s) => s.memory?.big == Big.arch);
-        go((i - 1).clamp(0, w.stops.length - 1).toDouble());
+        go((i + 1).clamp(0, w.stops.length - 1).toDouble());
       default:
         go(0);
     }
@@ -258,10 +259,6 @@ class _ValleyIntroState extends State<ValleyIntro> with TickerProviderStateMixin
                               Text(_pages[i].title, style: Txt.serif(34, color: cream, height: 1.15)),
                               const SizedBox(height: 12),
                               Text(_pages[i].text, style: Txt.sans(16, color: cream, height: 1.5)),
-                              if (i == _pages.length - 1) ...[
-                                const SizedBox(height: 14),
-                                Text('It’s an experiment: it uses more battery, and older phones may find it heavy.', style: Txt.sans(14, color: cream.withValues(alpha: .78), height: 1.45)),
-                              ],
                             ],
                           ),
                         ),
@@ -332,8 +329,8 @@ class _ValleyIntroState extends State<ValleyIntro> with TickerProviderStateMixin
     for (final p in _people) {
       final t = w.map.trailOf[p.$1];
       if (t == null) continue;
-      for (var at = z + 2; at > z - 60; at -= 3) {
-        if (at > t.z1 || at < t.z0) continue;
+      for (var at = z + 34; at > z - 60; at -= 3) {
+        if (at > t.z1 || at < t.z0 || at < w.map.todayZ) continue;
         final x = t.at(at), s = lens.at(x, w.map.ground(x, at) + .3, at);
         if (s == null || s.dy > size.height * .55) continue;
         if (s.dy < 110) break;

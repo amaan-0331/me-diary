@@ -187,7 +187,7 @@ class EntryPage extends StatelessWidget {
                   ],
               ]),
             ),
-            if (people.isNotEmpty && !over) _OnTheirLine(entry: e, people: people),
+            if (!over) _OnTheirLine(entry: e, people: people),
           ],
         ),
       ),
@@ -195,7 +195,7 @@ class EntryPage extends StatelessWidget {
   }
 }
 
-/// "On Nana’s line · Memory 41 with Nana · see it in Lines".
+/// "On Nana’s line · Memory 41 with Nana · see it in Life", or on yours.
 class _OnTheirLine extends StatelessWidget {
   const _OnTheirLine({required this.entry, required this.people});
 
@@ -205,14 +205,16 @@ class _OnTheirLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final store = DiaryScope.read(context);
-    final first = people.first;
-    final all = store.entriesWith(first.id).reversed.toList();
-    final n = all.indexWhere((x) => x.id == entry.id) + 1;
-    final names = people.length == 1
-        ? '${first.called}’s line'
-        : people.length == 2
-            ? '${people[0].called} & ${people[1].called}’s lines'
-            : '${first.called}’s and ${people.length - 1} other lines';
+    // Just you: it's on your own line.
+    final yours = people.isEmpty, first = yours ? store.you : people.first;
+    final n = yours ? 0 : store.entriesWith(first.id).reversed.toList().indexWhere((x) => x.id == entry.id) + 1;
+    final names = yours
+        ? 'your line'
+        : people.length == 1
+            ? '${first.called}’s line'
+            : people.length == 2
+                ? '${people[0].called} & ${people[1].called}’s lines'
+                : '${first.called}’s and ${people.length - 1} other lines';
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
       child: Material(
@@ -221,7 +223,7 @@ class _OnTheirLine extends StatelessWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(18),
           onTap: () {
-            DiaryScope.nav(context).go(1, linesAt: entry.t);
+            DiaryScope.nav(context).go(1, linesAt: entry.t, linesOf: entry.id);
             Navigator.popUntil(context, (r) => r.settings.name == '/diary' || r.isFirst);
           },
           child: Padding(
@@ -258,7 +260,7 @@ class _OnTheirLine extends StatelessWidget {
                     children: [
                       Text('On $names', style: Txt.sans(14, weight: FontWeight.w600)),
                       const SizedBox(height: 2),
-                      Text('Memory $n with ${first.called} · see it in Life', style: Txt.sans(13, color: Tone.sub)),
+                      Text(yours ? 'See it in Life' : 'Memory $n with ${first.called} · see it in Life', style: Txt.sans(13, color: Tone.sub)),
                     ],
                   ),
                 ),

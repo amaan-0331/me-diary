@@ -180,7 +180,8 @@ void main() {
     expect(you.lane(you.start), closeTo(mom.lane(you.start), .05), reason: 'you grow out of your parents');
     expect(l('Grandpa').end, closeTo(2009.37, .01));
     expect(d.coupleAt(l('Grandpa').id, 2009.5)!.$2, lessThan(1), reason: 'the rope comes apart at his death');
-    expect(d.memories.length, 11);
+    expect(d.memories.length, 12);
+    expect(d.memories.where((m) => m.who == you.id).length, 1, reason: 'the one with nobody else in it is on your line');
     expect(d.minT, 1940);
   });
 }

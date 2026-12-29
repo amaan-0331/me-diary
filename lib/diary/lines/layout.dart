@@ -97,10 +97,15 @@ class LineCouple {
 }
 
 class LineMemory {
-  const LineMemory({required this.entryId, required this.who, required this.t, required this.when, required this.text});
+  const LineMemory({required this.entryId, required this.who, required this.at, required this.t, required this.when, required this.text});
 
   final String entryId;
   final String who;
+
+  /// When it was.
+  final double at;
+
+  /// Where its bead is: at the end of their line, for one from after that.
   final double t;
   final String when;
   final String text;
@@ -390,16 +395,20 @@ LinesData _build(DiaryStore store, List<Connection> extra, double nowT) {
     minT = math.min(minT, math.max(l.start, floorT));
   }
 
-  // Memories: a bead on the line of everyone in the entry.
+  // Memories: a bead on the line of everyone in the entry, or on your own
+  // when it was just you.
   final mems = <LineMemory>[];
   for (final e in entries.reversed) {
-    for (final id in e.people) {
-      final l = lines[id];
-      if (l == null) continue;
+    final others = [for (final id in e.people) if (id != you.id && lines.containsKey(id)) id];
+    for (final id in others.isEmpty ? [you.id] : others) {
+      final l = lines[id]!;
       final t = e.t.clamp(l.start, l.end ?? nowT).toDouble();
-      mems.add(LineMemory(entryId: e.id, who: id, t: t, when: e.date.label, text: e.text.trim()));
+      mems.add(LineMemory(entryId: e.id, who: id, at: math.min(e.t, nowT), t: t, when: e.date.label, text: e.text.trim()));
     }
   }
+  // Oldest first, and those of one moment as the diary has them.
+  final order = {for (final (i, m) in mems.indexed) m: i};
+  mems.sort((a, b) => a.at == b.at ? order[a]!.compareTo(order[b]!) : a.at.compareTo(b.at));
   if (mems.isNotEmpty) minT = math.min(minT, math.max(mems.first.t - 1, floorT));
   minT = math.min(minT.floorToDouble(), nowT - 2);
 

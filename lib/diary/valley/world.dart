@@ -34,6 +34,7 @@ class ValleyWorld {
     _lights();
     _measure();
     _stops();
+    _fill();
     _start();
   }
 
@@ -148,6 +149,7 @@ class ValleyWorld {
   final _chunks = <int, (int version, Node node)>{};
   double _eye = 0;
   int? _near;
+  bool _wide = false;
 
   /// Everything near [z] has arrived in its latest form.
   bool ready(double z) => _chunks[Chunk.at(z)]?.$1 == _version;
@@ -155,7 +157,8 @@ class ValleyWorld {
   /// Asks for what's missing or out of date, nearest first, two at a time.
   void _ask() {
     if (_gone || (_to == null && _here == null) || _waiting.length >= 2) return;
-    final near = Chunk.at(_eye + 14), far = math.min(Chunk.at(_eye - 385), Chunk.at(_map.endZ - 165));
+    // From above you see the land you've come over as well.
+    final near = Chunk.at(_eye + (_wide ? 78 : 14)), far = math.min(Chunk.at(_eye - 385), Chunk.at(_map.todayZ - 200));
     final middle = Chunk.at(_eye - 12);
     final wanted = [for (var i = near; i <= far; i++) if (_chunks[i]?.$1 != _version && !_waiting.contains(i)) i]
       ..sort((a, b) => (a - middle).abs().compareTo((b - middle).abs()));
@@ -198,6 +201,14 @@ class ValleyWorld {
   final _ground = [for (var i = 0; i < 5; i++) UnlitMaterial()..depthLayer = i..doubleSided = true];
   final _pines = UnlitMaterial(), _lit = UnlitMaterial()..doubleSided = true;
 
+  final _mist = UnlitMaterial()
+    ..alphaMode = AlphaMode.blend
+    ..doubleSided = true
+    ..depthLayer = 1
+    ..renderOrder = -4;
+
+  final _water = UnlitMaterial()..doubleSided = true;
+
   /// What stands up from the land or behind it: no cloud's shadow on it.
   final _plain = UnlitMaterial()..doubleSided = true;
 
@@ -234,6 +245,7 @@ class ValleyWorld {
     for (final (s, layer) in [(c.land, 0), (c.fields, 2), (c.paths, 3)]) {
       if (!s.isEmpty) node.add(_mesh(s, layer: layer));
     }
+    if (!c.mist.isEmpty) node.add(_mesh(c.mist, as: _mist));
     if (!c.stands.isEmpty) node.add(_mesh(c.stands, as: _plain));
     // What only shows close by, and what stands in for it further off: half
     // the work for the graphics chip, and no difference you can see.
@@ -402,7 +414,7 @@ class ValleyWorld {
   /// it's a map again, and the weather is left below.
   void feel(Air air, double z, double up) {
     _air = air;
-    final l = light, g = air.sky.gloom * (1 - .8 * up);
+    final l = light, g = air.sky.gloom * (1 - .8 * up), near = _nearness(z);
     // Towards the grey of its own brightness, and darker.
     vm.Vector3 dull(Color c, double dark) {
       final k = lin(c), y = k.x * .3 + k.y * .55 + k.z * .15;
@@ -410,7 +422,9 @@ class ValleyWorld {
     }
 
     // In fog the sky goes too, or the hills would be cut out against it.
-    final thick = air.sky.mist * (1 - up), haze0 = dull(l.fog, .62), horizon = dull(l.horizon, .5), zenith = dull(l.zenith, .8);
+    final thick = air.sky.mist * (1 - up), zenith = dull(l.zenith, .8);
+    // The nearer to today, the more of the first light there is ahead.
+    final haze0 = dull(l.fog, .62) + (dull(l.first, .62) - dull(l.fog, .62)) * (.4 * near), horizon = dull(l.horizon, .5) + (dull(l.glow, .62) - dull(l.horizon, .5)) * (.6 * near);
     _dome
       ..zenithColor = zenith + (haze0 - zenith) * (.55 * thick)
       ..horizonColor = horizon + (haze0 - horizon) * math.min(1, 1.1 * thick)
@@ -426,10 +440,12 @@ class ValleyWorld {
       m.baseColorFactor = i < 2 ? back : dim;
     }
     _pines.baseColorFactor = back;
+    _mist.baseColorFactor = back;
     _plain.baseColorFactor = dim;
     // Under a grey sky nothing has much of a shadow, and lamps look brighter.
     _shadow.baseColorFactor = vm.Vector4(1, 1, 1, 1 - .8 * g);
     _pool.baseColorFactor = vm.Vector4(1, 1, 1, (1 - up) * (1 + .25 * g));
+    _water.baseColorFactor = dim;
     for (final m in _ground) {
       m.baseColorTextureTransform.offset.setValues(-_air.drift * 1.1 / ShapeBuilder.sky, -_air.drift * .35 / ShapeBuilder.sky);
     }
@@ -478,12 +494,14 @@ class ValleyWorld {
   // The far hills, where the valley closes wherever you are in it: three
   // ranges, each paler than the one before, with clouds between them.
   Node? _ridge;
+  final _ranges = <(Node, double z, double sinks)>[];
   final _clouds = <(Node, double x, double y, double z, double pace)>[];
 
   void _far() {
     if (_ridge != null) _root.remove(_ridge!);
     final l = light, near = Color.lerp(const Color(0xFF6A6478), l.shade, .6)!, all = Node();
-    void range(double z, double pale, double step, double Function(double x) high) {
+    _ranges.clear();
+    void range(double z, double sinks, double pale, double step, double Function(double x) high) {
       final a = ShapeBuilder(), top = lin(Color.lerp(near, l.horizon, pale)!), foot = lin(l.fog);
       vm.Vector3 at(int i, int j) {
         final x = i * step + (j.isOdd ? step / 2 : 0) + (hash(i, j + 40) - .5) * step * .5, y = high(x);
@@ -510,12 +528,14 @@ class ValleyWorld {
           }
         }
       }
-      all.add(_mesh(a.build(), as: _plain)..localTransform = vm.Matrix4.translationValues(0, 0, z));
+      final node = _mesh(a.build(), as: _plain);
+      _ranges.add((node, z, sinks));
+      all.add(node);
     }
 
-    range(0, 0, 11, (x) => 9 + 18 * noise(x * .022 + 3, 7) + 8 * noise(x * .07, 3) + smooth(40, 150, x.abs()) * 26);
-    range(-110, .4, 17, (x) => 22 + 26 * noise(x * .02 + 11, 5) + 14 * noise(x * .06, 8) + smooth(40, 200, x.abs()) * 34);
-    range(-250, .72, 24, (x) => 32 + 40 * noise(x * .017 + 6, 2) + 30 * noise(x * .045, 6) + smooth(50, 240, x.abs()) * 46);
+    range(0, 20, 0, 11, (x) => 9 + 18 * noise(x * .022 + 3, 7) + 8 * noise(x * .07, 3) + smooth(40, 150, x.abs()) * 26);
+    range(-110, 20, .4, 17, (x) => (22 + 26 * noise(x * .02 + 11, 5) + 14 * noise(x * .06, 8)) * (.5 + .5 * smooth(10, 95, (x - 34).abs())) + smooth(40, 200, x.abs()) * 34);
+    range(-250, 16, .72, 24, (x) => (32 + 40 * noise(x * .017 + 6, 2) + 30 * noise(x * .045, 6)) * (.42 + .58 * smooth(12, 130, (x - 48).abs())) + smooth(50, 240, x.abs()) * 46);
 
     _clouds.clear();
     for (var i = 0; i < 7; i++) {
@@ -581,6 +601,38 @@ class ValleyWorld {
     }
   }
 
+  // The valley ahead ------------------------------------------------------------
+
+  Node? _lake;
+
+  /// How near today is, 0 to 1: how much of the first light you see.
+  double _nearness(double z) => 1 - smooth(12, 230, z - _map.todayZ);
+
+  /// Still water, with the sky in it: brightest at the far shore.
+  void _fill() {
+    if (_lake != null) _root.remove(_lake!);
+    final a = ShapeBuilder(), l = light, near = lin(Color.lerp(l.zenith, l.first, .45)!), far = lin(Color.lerp(l.glow, l.horizon, .4)!), mid = _map.todayZ - 128;
+    int at(double turn, double r) {
+      final x = 5 + math.cos(turn) * 37 * r, z = mid - math.sin(turn) * 41 * r, k = smooth(82, 172, _map.beyond(z));
+      return a.v(x, ValleyMap.lakeY, z, near + (far - near) * k);
+    }
+
+    const n = 48, rings = 5;
+    // Out under the bank, wherever the shore is.
+    List<int>? last;
+    for (var j = 0; j <= rings; j++) {
+      final ring = [for (var i = 0; i < n; i++) at(i / n * math.pi * 2, 1.3 * j / rings)];
+      if (last != null) {
+        for (var i = 0; i < n; i++) {
+          final e = (i + 1) % n;
+          a.quad(last[i], last[e], ring[i], ring[e]);
+        }
+      }
+      last = ring;
+    }
+    _root.add(_lake = _mesh(a.build(), as: _water));
+  }
+
   // Changes -------------------------------------------------------------------
 
   void show(ValleyMap map, Look look) {
@@ -596,6 +648,7 @@ class ValleyWorld {
       _far();
     }
     _stops();
+    if (moved || relit) _fill();
     if (fire != null) sitting(true);
     _tell();
   }
@@ -619,7 +672,7 @@ class ValleyWorld {
     for (final m in _map.memories) {
       if (_on(m)) stops.add(Stop(m.t, m.z, m));
     }
-    stops.add(Stop(_map.born, math.min(_map.endZ, stops.last.z - 1)));
+    stops.add(Stop(_map.born, math.max(_map.endZ, stops.last.z + 1)));
     _stopOf.clear();
     for (var i = 1; i < stops.length - 1; i++) {
       _stopOf[stops[i].memory!.id] = i;
@@ -705,13 +758,14 @@ class ValleyWorld {
   Node? _fire, _flames;
   vm.Vector3? fire;
 
-  /// The fire to sit at and talk, when this phone can.
+  /// The fire to sit at and talk, when this phone can: at the edge of what's
+  /// made, looking out.
   void sitting(bool lit) {
     if (_fire != null) _root.remove(_fire!);
     _fire = _flames = null;
     fire = null;
     if (!lit) return;
-    final z = _map.todayZ + 1.6, x = _map.ownX(z) - 2.35, o = vm.Vector3(x, _map.ground(x, z), z), a = ShapeBuilder();
+    final z = _map.todayZ - 1.6, x = _map.ownX(z) - 2.6, o = vm.Vector3(x, _map.ground(x, z), z), a = ShapeBuilder();
     campfire(a, _shade, o);
     final b = ShapeBuilder();
     campfire(b, _shade, vm.Vector3.zero(), flames: true);
@@ -779,7 +833,7 @@ class ValleyWorld {
     _tint = List.filled(n, null);
     _ends = [
       for (final t in _map.trails)
-        if (t.ended) (vm.Vector3(t.x.last, _map.ground(t.x.last, t.z1) + .8, t.z1), lin(Color.lerp(t.color, const Color(0xFFFFFFFF), .5)!)),
+        if (t.ended) (vm.Vector3(t.x.first, _map.ground(t.x.first, t.z0) + .8, t.z0), lin(Color.lerp(t.color, const Color(0xFFFFFFFF), .5)!)),
     ];
   }
 
@@ -804,7 +858,8 @@ class ValleyWorld {
   /// you are, 0 to 1. [fresh] is a new entry's light coming on.
   void draw(double z, vm.Vector3 eye, {double up = 0, Memory? focus, double focused = 0, String? freshId, double fresh = 1, bool moving = true}) {
     _keepPace(moving);
-    if ((_eye - z).abs() > 4 || _chunks.isEmpty) {
+    if ((_eye - z).abs() > 4 || _chunks.isEmpty || _wide != up > .02) {
+      _wide = up > .02;
       _eye = z;
       _ask();
     }
@@ -815,8 +870,12 @@ class ValleyWorld {
         value.near(_close(key));
       }
     }
-    // The hills keep their distance until the real end of the valley is near.
-    _ridge!.localTransform = vm.Matrix4.translation(vm.Vector3(0, 0, math.max(z - 322, _map.endZ - 96)));
+    // The hills keep their distance, and stand lower over the open valley.
+    final open = _nearness(z);
+    _ridge!.localTransform = vm.Matrix4.translationValues(0, 0, z - 322);
+    for (final (n, z, sinks) in _ranges) {
+      n.localTransform = vm.Matrix4.translationValues(0, -sinks * open, z);
+    }
     for (final (n, x, y, back, pace) in _clouds) {
       n.localTransform = vm.Matrix4.translationValues((x + _air.drift * pace) % 620 - 310, y, back);
     }
@@ -833,6 +892,14 @@ class ValleyWorld {
     }
 
     final l = light, picky = _look.only != null || _match != null;
+    // Light catching the lake.
+    if (_air.stir > 0 && up < 1 && z - _map.todayZ < 160) {
+      final k = lin(Color.lerp(l.sun, const Color(0xFFFFFFFF), .5)!), bright = _air.stir * (1 - up) * (1 - .8 * _air.sky.gloom) * (1 - _air.sky.mist);
+      for (var i = 0; i < 26; i++) {
+        final t = _air.time * .7 + i * 1.37, turn = t.floor(), show = math.sin((t - turn) * math.pi), side = hash(i, turn) * 2 - 1, out = hash(i + 60, turn) * 2 - 1;
+        put(5 + side * 26 * math.sqrt(1 - out * out), ValleyMap.lakeY + .25, _map.todayZ - 128 - out * 32, k, 1.5, bright * show * .75);
+      }
+    }
     // What you're at, and a trail of light to whoever was there.
     if (focus != null && focused > .02) {
       final at = lanternOf(focus);
@@ -874,8 +941,8 @@ class ValleyWorld {
       put(x, _map.ground(x, zz) + .7 + .5 * hash(i, 94) + math.sin(t * .8 + i) * .3, zz + math.cos(t * .4 + i) * .7, _firefly, .62, dark * blink * blink * .9);
     }
     // Lanterns, nearest first: there's only so much room.
-    final (a0, a1) = _map.between(z + 40, z - 300);
-    for (var i = a0; i < a1 && n < _room - 1; i++) {
+    final (a0, a1) = _map.between(z + 40 + 40 * up, z - 300);
+    for (var i = a1 - 1; i >= a0 && n < _room - 1; i--) {
       final m = _map.memories[i], on = _on(m), isNew = m.id == freshId;
       var y = _high[i], a = (picky && on ? math.max(1.0, l.lamp) : l.lamp) * (on ? .95 : .04) * (identical(m, focus) ? 1 : 1 - .4 * focused);
       var size = 2.1 * (1 + up * .9) * (on && picky ? 1.5 + up * 1.6 : 1);

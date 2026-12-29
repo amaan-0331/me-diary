@@ -15,10 +15,11 @@ void main() {
     final store = await sampleStore(), map = ValleyMap.of(store);
     expect(map.memories.map((m) => m.id), store.entries.map((e) => e.id));
     for (var i = 1; i < map.memories.length; i++) {
-      expect(map.memories[i - 1].z - map.memories[i].z, greaterThan(1.7), reason: 'memory $i');
+      expect(map.memories[i].z - map.memories[i - 1].z, greaterThan(1.7), reason: 'memory $i');
     }
-    expect(map.memories.first.z, lessThan(map.todayZ));
-    expect(map.endZ, lessThan(map.memories.last.z));
+    // What came later is ahead, and today furthest of all.
+    expect(map.memories.first.z, greaterThan(map.todayZ));
+    expect(map.endZ, greaterThan(map.memories.last.z));
     for (final m in map.memories.where((m) => m.people.isNotEmpty)) {
       final path = map.trailOf[m.people.first]!.at(m.z), own = map.ownX(m.z);
       if ((path - own).abs() > 3.2) expect((m.x - own).sign, (path - own).sign, reason: m.id);
@@ -38,21 +39,21 @@ void main() {
     for (final m in after.memories.skip(1)) {
       expect(m.z, closeTo(was[m.id]!, 1e-6));
     }
-    expect(after.todayZ, greaterThan(before.todayZ));
+    expect(after.todayZ, lessThan(before.todayZ));
   });
 
   test('an empty diary, two entries at the same moment, and only yourself', () {
     final store = DiaryStore.memory();
     final empty = ValleyMap.of(store);
     expect(empty.memories, isEmpty);
-    expect(empty.todayZ - empty.endZ, greaterThan(100));
+    expect(empty.endZ - empty.todayZ, greaterThan(100));
     expect(Shaper(empty, const Look(Hour.day)).build(0).fields.isEmpty, isTrue);
     for (final id in ['a', 'b', 'c']) {
       store.putEntry(Entry(id: id, date: const FuzzyDate.year(2007), written: DateTime(2026), text: id));
     }
     final map = ValleyMap.of(store);
     expect({for (final m in map.memories) m.z}.length, 3);
-    for (var i = -1; i < Chunk.at(map.endZ) + 3; i++) {
+    for (var i = Chunk.at(map.endZ) - 1; i < Chunk.at(map.todayZ) + 4; i++) {
       final c = Shaper(map, const Look(Hour.dusk)).build(i);
       expect(c.land.p.every((v) => v.isFinite), isTrue);
       expect(c.paths.p.every((v) => v.isFinite), isTrue);
@@ -79,15 +80,15 @@ void main() {
     final s = Shaper(map, const Look(Hour.dusk)), ready = w.elapsedMilliseconds;
     w.reset();
     var verts = 0, far = 0;
-    for (var i = 40; i < 60; i++) {
+    for (var i = -60; i < -40; i++) {
       final c = s.build(i);
       verts += [c.land, c.fallow, c.fields, c.paths, c.edges, c.stands, c.crops, c.casts, c.pools].fold(0, (n, s) => n + s.p.length) ~/ 3;
       far += [c.land, c.plain, c.fields, c.paths, c.stands].fold(0, (n, s) => n + s.i.length) ~/ 3;
     }
     final each = w.elapsedMilliseconds / 20;
-    printOnFailure('land $laid ms, sowing $ready ms, a chunk $each ms, ${verts ~/ 20} points, ${(map.todayZ - map.endZ).round()} long');
+    printOnFailure('land $laid ms, sowing $ready ms, a chunk $each ms, ${verts ~/ 20} points, ${(map.endZ - map.todayZ).round()} long');
     // ignore: avoid_print
-    print('land $laid ms, sowing $ready ms, a chunk $each ms, ${verts ~/ 20} points, ${(map.todayZ - map.endZ).round()} long');
+    print('land $laid ms, sowing $ready ms, a chunk $each ms, ${verts ~/ 20} points, ${(map.endZ - map.todayZ).round()} long');
     expect(map.memories.length, 5000);
     expect(each, lessThan(400));
     // What a phone has to draw for one stretch, however full it is.
@@ -101,7 +102,7 @@ void main() {
     expect({for (final f in const [Feeling(.5, .5), Feeling(.5, -.5), Feeling(-.5, -.5), Feeling(-.5, .5)]) Crop.of(f)}, Crop.values.toSet());
     final store = await sampleStore(), map = ValleyMap.of(store), s = Shaper(map, const Look(Hour.day));
     var plants = 0;
-    for (var i = -1; i < Chunk.at(map.endZ) + 1; i++) {
+    for (var i = Chunk.at(map.endZ) - 1; i < Chunk.at(map.todayZ) + 1; i++) {
       final p = s.build(i).crops.p;
       // The feet of each leaf are its first two points.
       for (var v = 0; v + 8 < p.length; v += 9) {
@@ -129,11 +130,35 @@ void main() {
       final (x, z) = l.shadow;
       expect(x * l.dir.$1 + z * l.dir.$3, isNegative, reason: h.name);
       expect(l.cast.a, lessThan(.65), reason: h.name);
-      final c = Shaper(map, Look(h)).build(0);
+      final c = Shaper(map, Look(h)).build(-1);
       expect(c.casts.isEmpty, isFalse, reason: h.name);
       expect(c.casts.p.every((v) => v.isFinite), isTrue, reason: h.name);
       // By day the lanterns light nothing.
       expect(c.pools.isEmpty, h == Hour.day, reason: h.name);
+    }
+  });
+
+  test('past today the paths stop, and a wild valley opens: nobody has planted anything there', () async {
+    final store = await sampleStore(), map = ValleyMap.of(store), s = Shaper(map, const Look(Hour.day));
+    // Beyond the first stretch: no fields, paths, shadows or lanterns.
+    for (final out in [60.0, 130.0]) {
+      final c = s.build(Chunk.at(map.todayZ - out));
+      for (final shape in [c.fallow, c.plain, c.fields, c.paths, c.pools]) {
+        expect(shape.isEmpty, isTrue);
+      }
+      expect(c.lanterns, isEmpty);
+      expect(c.land.isEmpty, isFalse);
+    }
+    // Flowers ahead, but none among what you've lived.
+    expect(s.build(Chunk.at(map.todayZ - 40)).crops.isEmpty, isFalse);
+    // The land falls away below today, down to the lake.
+    expect(map.ground(5, map.todayZ - 128), lessThan(ValleyMap.lakeY));
+    expect(map.shore(5, map.todayZ - 128), lessThan(.1));
+    // Everyone still here comes a few steps past today; nobody else does.
+    for (final p in store.people) {
+      final t = map.trailOf[p.id]!;
+      expect(t.z0 < map.todayZ - 5, p.name != 'Sam' && !t.ended, reason: p.name);
+      expect(t.z0, greaterThan(map.todayZ - 25), reason: p.name);
     }
   });
 

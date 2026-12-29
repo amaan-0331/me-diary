@@ -3,7 +3,7 @@ description: "Me: a private diary, and your life in lines."
 publish_to: "none"
 
 # versionName+versionCode. Releases are tagged v<versionName> (.github/workflows/release.yml).
-version: 0.7.0+10
+version: 0.8.0+11
 
 environment:
   sdk: ^3.12.2
@@ -54,3 +54,5 @@ flutter:
           weight: 600
   assets:
     - shorebird.yaml
+    # The pictures on Settings’ 2D and 3D cards (tool/look_shots.dart).
+    - assets/looks/

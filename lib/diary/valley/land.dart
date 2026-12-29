@@ -9,9 +9,10 @@ import '../model.dart';
 import '../store.dart';
 
 /// The diary as a valley: where everything in it lies. Time runs away from
-/// you, today nearest and the years behind it. Each memory gets its own
-/// stretch of land and empty years get less, so one step back is always about
-/// as long, however far apart two memories are.
+/// you, the way you look: what came after a memory is ahead of it, up to
+/// today, where the land lies open and wild. Each memory gets its own stretch of
+/// land and empty years get less, so one step is always about as long, however
+/// far apart two memories are.
 ///
 /// Plain data and maths with no GPU in it: the land is shaped on another
 /// isolate, a [Chunk] at a time (see world.dart).
@@ -79,6 +80,8 @@ class Light {
     required this.pool,
     required this.cover,
     required this.cloud,
+    required this.first,
+    required this.glow,
   });
 
   final Color zenith, horizon, sun, shade, fog;
@@ -104,6 +107,10 @@ class Light {
   final double pool, cover;
   final Color cloud;
 
+  /// The haze far out in the valley ahead, and the light behind its hills:
+  /// like the minutes before a sunrise, whatever the hour.
+  final Color first, glow;
+
   /// Where the shadow of something one unit tall ends, from its foot.
   (double, double) get shadow {
     final x = -dir.$1 / dir.$2, z = -dir.$3 / dir.$2, k = math.min(1.0, reach / math.sqrt(x * x + z * z));
@@ -113,11 +120,11 @@ class Light {
 
 const lights = {
   Hour.dusk: Light(Color(0xFF2B2466), Color(0xFFFFB27E), Color(0xFFFFCDA0), Color(0xFF75559C), (.1, .12, -.98), Color(0xFFC77796), .0042, 1, 5, 1.4, .28, .8,
-      soil: 1.5, cast: Color(0x99240F4A), reach: 2.7, pool: .42, cover: .16, cloud: Color(0xFFFFC3A6)),
+      soil: 1.5, cast: Color(0x99240F4A), reach: 2.7, pool: .42, cover: .16, cloud: Color(0xFFFFC3A6), first: Color(0xFFC98A96), glow: Color(0xFFFFC796)),
   Hour.night: Light(Color(0xFF070A20), Color(0xFF39437F), Color(0xFF8FA0E0), Color(0xFF1C2150), (.4, .5, -.75), Color(0xFF2A3268), .0044, 1.25, 1.2, .62, 1, 0,
-      soil: 1.25, cast: Color(0x99040619), reach: 1.7, pool: .6, cover: 0, cloud: Color(0xFF56629F)),
+      soil: 1.25, cast: Color(0x99040619), reach: 1.7, pool: .6, cover: 0, cloud: Color(0xFF56629F), first: Color(0xFF2A3268), glow: Color(0xFF6A6AA6)),
   Hour.day: Light(Color(0xFF3F8AD2), Color(0xFFDDEFF6), Color(0xFFFFF4DA), Color(0xFF7699BE), (-.5, .7, -.4), Color(0xFFC7DEE8), .0042, .45, 6, 1.1, 0, 0,
-      soil: 1.12, cast: Color(0x94142A55), reach: 1.3, pool: 0, cover: .26, cloud: Color(0xFFFFFFFF)),
+      soil: 1.12, cast: Color(0x94142A55), reach: 1.3, pool: 0, cover: .26, cloud: Color(0xFFFFFFFF), first: Color(0xFFB9D3DC), glow: Color(0xFFE9F1EF)),
 };
 
 vm.Vector3 lin(Color c) {
@@ -174,7 +181,8 @@ class Memory {
   final String? weather;
 }
 
-/// Someone's path, sampled every [step] from [z0] (furthest back) forward.
+/// Someone's path, sampled every [step] from [z0], where it has come to, back
+/// to [z1], where it began.
 class Trail {
   Trail(this.id, this.color, this.z0, this.x, this.lift, this.wide, {required this.isYou, required this.ended});
 
@@ -203,7 +211,7 @@ class ValleyMap {
     _softenTime();
   }
 
-  /// Newest first, and so nearest first.
+  /// Newest first, and so furthest ahead first.
   final List<Memory> memories;
   final List<Trail> trails;
 
@@ -244,9 +252,9 @@ class ValleyMap {
     final total = steps.fold(0.0, (a, b) => a + b), roomy = math.min(2.4, math.max(1.0, 190 / total));
     var z = 0.0;
     final at = <double>[
-      for (final s in steps) z -= s * roomy,
+      for (final s in steps) z += s * roomy,
     ];
-    at.last = math.min(at.last, -150);
+    at.last = math.max(at.last, 150);
     var today = 0.0;
     if (before != null) {
       final old = {for (final m in before.memories) m.id: m.z};
@@ -260,7 +268,7 @@ class ValleyMap {
     }
     final ts = <double>[], zs = <double>[];
     void put(double t, double zz) {
-      if (zs.isNotEmpty && zz >= zs.last) return;
+      if (zs.isNotEmpty && zz <= zs.last) return;
       ts.add(ts.isEmpty ? t : math.min(t, ts.last));
       zs.add(zz);
     }
@@ -298,8 +306,8 @@ class ValleyMap {
 
   /// Years run on a little past today, and back a little past the start.
   double zOf(double t) {
-    if (t >= nowT) return todayZ + (t - nowT) * 12;
-    if (t <= _ts.first) return endZ + (t - _ts.first) * 12;
+    if (t >= nowT) return todayZ - (t - nowT) * 12;
+    if (t <= _ts.first) return endZ - (t - _ts.first) * 12;
     var a = 0, b = _ts.length - 1;
     while (b - a > 1) {
       final m = (a + b) >> 1;
@@ -310,12 +318,12 @@ class ValleyMap {
   }
 
   double _timeAt(double z) {
-    if (z >= todayZ) return nowT + (z - todayZ) / 12;
-    if (z <= endZ) return _ts.first + (z - endZ) / 12;
+    if (z <= todayZ) return nowT - (z - todayZ) / 12;
+    if (z >= endZ) return _ts.first - (z - endZ) / 12;
     var a = 0, b = _zs.length - 1;
     while (b - a > 1) {
       final m = (a + b) >> 1;
-      _zs[m] <= z ? a = m : b = m;
+      _zs[m] >= z ? a = m : b = m;
     }
     return _ts[a] + (_ts[b] - _ts[a]) * (z - _zs[a]) / (_zs[b] - _zs[a]);
   }
@@ -325,8 +333,8 @@ class ValleyMap {
   double _soft0 = 0;
   List<double> _soft = const [];
   void _softenTime() {
-    _soft0 = endZ - 20;
-    final n = ((todayZ + 24 - _soft0) / .5).ceil() + 1;
+    _soft0 = todayZ - 60;
+    final n = ((endZ + 24 - _soft0) / .5).ceil() + 1;
     var t = List.generate(n, (i) => _timeAt(_soft0 + i * .5));
     for (var pass = 0; pass < 3; pass++) {
       const r = 11;
@@ -351,6 +359,20 @@ class ValleyMap {
   double ownX(double z) => _sway(z, 0);
   static double _sway(double z, double seed) => math.sin(z * .061 + seed * 6.283) * (seed == 0 ? .3 : .55) + math.sin(z * .024 + 1) * 1.1;
 
+  /// How far past today the paths run before they stop.
+  static const ahead = 10.0;
+
+  /// How far a place is past today, where nothing is planted yet.
+  double beyond(double z) => todayZ - z;
+
+  /// The lake out in the valley ahead: 1 at its shore, less on the water.
+  double shore(double x, double z) {
+    final u = (x - 5) / 37, v = (beyond(z) - 128) / 41, turn = math.atan2(v, u);
+    return math.sqrt(u * u + v * v) * (1 + .13 * math.sin(turn * 3 + 1) + .07 * math.sin(turn * 5));
+  }
+
+  static const lakeY = -15.5;
+
   /// Life's lines, laid on the ground: the same sides and distances.
   void _layTrails(LinesData d) {
     final gap = (29 / d.widest).clamp(1.9, 4.7);
@@ -361,14 +383,14 @@ class ValleyMap {
 
     final order = [for (final p in d.people) if (!p.isYou) p, d.byId[d.youId]!];
     for (final (rank, p) in order.indexed) {
-      final from = math.max(p.isYou ? born : p.start, _ts.first - 1.4), to = p.end ?? nowT + 1.6;
+      final from = math.max(p.isYou ? born : p.start, _ts.first - 1.4), to = p.end ?? nowT + ahead / 12;
       if (to <= from) continue;
-      final z0 = zOf(from), z1 = zOf(to), n = math.max(2, ((z1 - z0) / Trail.step).ceil() + 1);
+      final z0 = zOf(to), z1 = zOf(from), n = math.max(2, ((z1 - z0) / Trail.step).ceil() + 1);
       final x = Float32List(n), lift = Float32List(n), wide = Float32List(n);
       for (var i = 0; i < n; i++) {
         final z = z0 + i * Trail.step, t = softT(z);
         var px = lane(p, t.clamp(p.start, p.end ?? nowT)), up = 0.0, sway = _sway(z, p.isYou ? 0 : p.seed);
-        if (d.coupleAt(p.id, t) case (final couple, final m)) {
+        if (d.coupleAt(p.id, math.min(t, nowT)) case (final couple, final m)) {
           final lead = d.byId[couple.a];
           if (lead != null && lead != p) {
             sway = sway * (1 - m) + _sway(z, lead.isYou ? 0 : lead.seed) * m;
@@ -379,10 +401,15 @@ class ValleyMap {
           up = s * math.cos(th) * .05 * m;
         }
         var w = p.isYou ? .52 : .4;
+        // A little past today they stop, rounded off.
+        if (p.end == null) {
+          final left = 1 - (i * Trail.step / 2.4).clamp(0.0, 1.0);
+          w *= math.sqrt(1 - left * left);
+        }
         // A path widens as it arrives; one nobody dated comes in slowly.
-        final age = (z - z0) / Trail.step;
+        final age = n - 1.0 - i;
         w *= p.dated || p.isYou ? .35 + .65 * smooth(0, 9, age) : .1 + .9 * smooth(0, 40, age);
-        if (p.exit == Left.drifted) w *= 1 - .9 * smooth(26, 0, n - 1 - age);
+        if (p.exit == Left.drifted) w *= 1 - .9 * smooth(26, 0, i.toDouble());
         x[i] = px + sway;
         lift[i] = .17 + (rank % 9) * .006 + up;
         wide[i] = w;
@@ -391,16 +418,22 @@ class ValleyMap {
     }
   }
 
-  /// The lie of the land: a broad valley, hills on either side, and high
-  /// ridges at the far end, from before it all began.
+  /// The lie of the land: a broad valley with hills on either side. Today is
+  /// on the brow of it, and what's ahead lies open below, wider and deeper.
   double ground(double x, double z) {
-    final a = x.abs();
+    final s = todayZ - z, open = s <= 0 ? 0.0 : smooth(3, 92, s), a = x.abs() / (1 + .5 * open);
     var y = math.sin(z * .045) * 1.1 + math.sin(z * .021 + x * .03) * 1.5;
     if (a > 20) {
-      y += smooth(24, 74, a) * 21 + smooth(60, 130, a) * 22;
-      y += ((noise(x * .055 + 9, z * .05) - .5) * 15 + (noise(x * .14, z * .13) - .5) * 4) * smooth(20, 52, a);
+      final hills = smooth(24, 74, a) * 21 + smooth(60, 130, a) * 22 + ((noise(x * .055 + 9, z * .05) - .5) * 15 + (noise(x * .14, z * .13) - .5) * 4) * smooth(20, 52, a);
+      y += hills * (1 + .25 * open);
     }
-    if (z < endZ - 26) y += smooth(endZ - 26, endZ - 130, z) * (10 + 34 * noise(x * .022 + 3, z * .02));
+    if (open > 0) {
+      y -= 14 * open;
+      if (s > 60 && s < 200 && a < 60) {
+        final r = shore(x, z);
+        if (r < 1.5) y += (lakeY - 1.6 * (1 - smooth(.7, 1, r)) + 1.2 * smooth(.98, 1.5, r) - y) * smooth(1.5, 1.08, r);
+      }
+    }
     return y;
   }
 
@@ -412,17 +445,18 @@ class ValleyMap {
 
   static double tall(Big b) => switch (b) { Big.tree => 6.4, Big.arch => 8, Big.house => 2.6, Big.tower => 7.2, Big.pond => 1.2 };
 
-  /// The memories between two places, as a range into [memories].
+  /// The memories between two places, as a range into [memories]: the last of
+  /// them is the nearest to you.
   (int, int) between(double near, double far) {
     int first(double z) {
       var a = 0, b = memories.length;
       while (a < b) {
         final m = (a + b) >> 1;
-        memories[m].z > z ? a = m + 1 : b = m;
+        memories[m].z <= z ? a = m + 1 : b = m;
       }
       return a;
     }
 
-    return (first(near), first(far));
+    return (first(far), first(near));
   }
 }

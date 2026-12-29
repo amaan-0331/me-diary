@@ -290,6 +290,9 @@ void main() {
         });
     await t.runAsync(Backup.refresh);
     await t.pump();
+    // Past the choice of 2D or 3D.
+    await t.drag(find.byType(ListView), const Offset(0, -330));
+    await t.pump(const Duration(milliseconds: 600));
     expect(find.text('someone@gmail.com'), findsOneWidget);
     expect(find.textContaining('Last backup today at'), findsOneWidget);
     expect(find.text('Daily'), findsOneWidget);

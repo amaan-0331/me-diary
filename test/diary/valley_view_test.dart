@@ -63,31 +63,43 @@ void main() {
     expect(find.text('Browse'), findsOneWidget);
     nav.currentState!.push(SettingsPage.route());
     await t.pumpAndSettle();
-    await t.scrollUntilVisible(find.text('The valley'), 200, scrollable: find.byType(Scrollable).first);
-    await t.ensureVisible(find.text('The valley'));
-    await t.pumpAndSettle();
-    expect(find.textContaining('This phone can’t draw it'), findsOneWidget);
+    // Right at the top, with 2D as what you have.
+    expect(find.textContaining('This phone can’t draw 3D'), findsOneWidget);
     expect(find.text('Try it again'), findsOneWidget);
+    expect(find.text('Light'), findsNothing);
+    expect(t.getSemantics(find.text('2D')), isSemantics(isChecked: true, hasTapAction: true));
     // Off again: nothing of it is left in the diary's settings.
-    await t.tap(find.text('The valley'));
+    await t.tap(find.text('2D'));
     await t.pumpAndSettle();
     expect(store.settings.containsKey(valleyKey), isFalse);
+    expect(store.settings.containsKey(valleySeenKey), isFalse);
+    expect(find.textContaining('This phone can’t draw 3D'), findsNothing);
   });
 
-  testWidgets('turning it on shows the introduction first; a phone that can’t is told so', (t) async {
+  testWidgets('picking 3D shows the introduction first; a phone that can’t is told so', (t) async {
     await app(t);
     nav.currentState!.push(SettingsPage.route());
     await t.pumpAndSettle();
-    await t.scrollUntilVisible(find.text('The valley'), 200, scrollable: find.byType(Scrollable).first);
-    await t.ensureVisible(find.text('The valley'));
-    await t.pumpAndSettle();
-    await t.tap(find.text('The valley'));
+    expect(t.getSemantics(find.text('2D')), isSemantics(isChecked: true));
+    expect(t.getSemantics(find.text('3D')), isSemantics(isChecked: false));
+    await t.tap(find.text('3D'));
     await t.pumpAndSettle();
     expect(find.byType(ValleyIntro), findsOneWidget);
     expect(find.text('Not on this phone, sorry'), findsOneWidget);
     await t.tap(find.text('Back to settings'));
     await t.pumpAndSettle();
     expect(store.settings.containsKey(valleyKey), isFalse);
+  });
+
+  testWidgets('someone who has been there before picks 3D in one tap', (t) async {
+    await app(t);
+    store.setSetting(valleySeenKey, true);
+    nav.currentState!.push(SettingsPage.route());
+    await t.pumpAndSettle();
+    await t.tap(find.text('3D'));
+    await t.pumpAndSettle();
+    expect(find.byType(ValleyIntro), findsNothing);
+    expect(store.settings[valleyKey], isTrue);
   });
 
   testWidgets('writing over the plot: it hears what you choose, and planting keeps the entry', (t) async {

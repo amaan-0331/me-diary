@@ -69,11 +69,14 @@ class ValleyRound extends StatelessWidget {
 /// Up goes further back, down comes towards today. A tap is one memory; held,
 /// they walk and then run.
 class Steps extends StatefulWidget {
-  const Steps({super.key, required this.onStep, required this.onHold, required this.canBack, required this.canOn});
+  const Steps({super.key, required this.onStep, required this.onHold, required this.canBack, required this.canOn, this.color});
 
   final void Function(int) onStep;
   final void Function(double) onHold;
   final bool canBack, canOn;
+
+  /// Under it, when it isn't over the valley.
+  final Color? color;
 
   @override
   State<Steps> createState() => _StepsState();
@@ -128,12 +131,12 @@ class _StepsState extends State<Steps> {
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(color: plum.withValues(alpha: .84), borderRadius: BorderRadius.circular(26)),
+    decoration: BoxDecoration(color: widget.color ?? plum.withValues(alpha: .84), borderRadius: BorderRadius.circular(26)),
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _half(FluentIcons.chevron_up_24_regular, 'Earlier memory', 1, widget.canBack),
-        _half(FluentIcons.chevron_down_24_regular, 'Later memory', -1, widget.canOn),
+        _half(FluentIcons.chevron_up_24_regular, 'Later memory', -1, widget.canOn),
+        _half(FluentIcons.chevron_down_24_regular, 'Earlier memory', 1, widget.canBack),
       ],
     ),
   );

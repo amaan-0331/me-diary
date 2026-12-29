@@ -709,16 +709,19 @@ class _DiaryInherited extends InheritedNotifier<DiaryStore> {
 class DiaryNav extends ChangeNotifier {
   int tab = 0;
 
-  /// For Lines: the moment to move to.
+  /// For Lines: the moment to move to, and the memory there (a day can have
+  /// several).
   double? linesAt;
+  String? linesOf;
 
   /// For Browse: a person to filter by, or a search to focus.
   String? browsePerson;
   bool focusSearch = false;
 
-  void go(int tab, {double? linesAt, String? browsePerson, bool focusSearch = false}) {
+  void go(int tab, {double? linesAt, String? linesOf, String? browsePerson, bool focusSearch = false}) {
     this.tab = tab;
     this.linesAt = linesAt;
+    this.linesOf = linesOf;
     this.browsePerson = browsePerson;
     this.focusSearch = focusSearch;
     notifyListeners();

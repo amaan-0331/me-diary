@@ -92,7 +92,7 @@ void main() {
       ..putEntry(e('winter', 2020, big: Big.tree));
     final map = ValleyMap.of(store), shaper = Shaper(map, const Look(Hour.day));
     expect({for (final m in map.memories) m.id: m.weather}, {'wet': 'rain', 'winter': null});
-    final crowns = [for (var i = -1; i < Chunk.at(map.endZ) + 2; i++) ...shaper.build(i).crowns];
+    final crowns = [for (var i = Chunk.at(map.endZ) - 1; i < Chunk.at(map.todayZ) + 2; i++) ...shaper.build(i).crowns];
     expect(crowns, hasLength(1));
     final (x, y, z, shape) = crowns.single;
     final tree = map.memories.last;

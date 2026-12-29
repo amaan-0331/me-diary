@@ -10,6 +10,10 @@ import '../../telemetry/telemetry.dart';
 /// Settings: the valley instead of the tabs. Off until someone asks for it.
 const valleyKey = 'valley';
 
+/// Settings: they've been in the valley, so picking it again needs no
+/// introduction.
+const valleySeenKey = 'valleySeen';
+
 /// Settings: the valley's light, an [Hour] name; not set follows the day.
 const valleyLightKey = 'valleyLight';
 
@@ -72,7 +76,9 @@ class ValleyGate {
   }
 
   /// Try once more, from Settings.
-  static Future<void> again() {
+  static Future<void> again() async {
+    // Not started yet this time: the strikes from before still count.
+    if (starter == null) _strikes ??= File('${(await getApplicationSupportDirectory()).path}/valley.starting');
     steady();
     _well = null;
     state.value = ValleyState.off;

@@ -36,8 +36,9 @@ import 'world.dart';
 /// The light the valley should be in: yours if you picked one, or the day's.
 Hour valleyHour(DiaryStore store, DateTime now) => Hour.values.asNameMap()[store.settings[valleyLightKey]] ?? Hour.at(now);
 
-/// The diary as a place. You stand at today; every memory is a lantern
-/// further back along your path, and everyone in your life walks beside it.
+/// The diary as a place. You stand at today, at the edge of what isn't made
+/// yet; every memory is a lantern further back along your path, and everyone
+/// in your life walks beside it.
 /// Everything the tabs do is done from here.
 class ValleyPage extends StatefulWidget {
   const ValleyPage({super.key});
@@ -299,7 +300,8 @@ class _ValleyPageState extends State<ValleyPage> with TickerProviderStateMixin, 
       if (nav.tab == 1 && nav.linesAt != null) {
         if (w.look.only != null) _pick(null);
         _rise(false);
-        _go(w.stopAt(nav.linesAt!).toDouble());
+        final i = w.indexOf(nav.linesOf ?? '');
+        _go((i < 0 ? w.stopAt(nav.linesAt!) : i).toDouble());
       } else {
         _rise(nav.tab == 1);
         if (nav.tab == 0) _go(0);
@@ -549,7 +551,7 @@ class _ValleyPageState extends State<ValleyPage> with TickerProviderStateMixin, 
     Memory? best;
     var d = 36.0;
     final z = w.zAt(_m.u);
-    final (a, b) = w.map.between(z + 30, z - 260);
+    final (a, b) = w.map.between(z + 30 + 50 * _up.value, z - 260);
     for (final m in w.map.memories.sublist(a, b)) {
       if (w.indexOf(m.id) < 0) continue;
       for (final spot in [
@@ -985,7 +987,8 @@ class _ValleyPageState extends State<ValleyPage> with TickerProviderStateMixin, 
   List<Widget> _signs(Size size, double k) {
     final lens = Lens(_cam, size), w = _world!, out = <Widget>[], z = w.zAt(_m.u);
     var named = false;
-    for (final (m, name) in _big) {
+    // Nearest first.
+    for (final (m, name) in _big.reversed) {
       if (m.z > z + 10 || (w.look.only != null && !m.people.contains(w.look.only))) continue;
       final at = w.landmarkOf(m) + vm.Vector3(0, ValleyMap.tall(m.big!) + .6, 0), far = (at - _cam.position).length;
       if (far > 110) break;
@@ -1018,6 +1021,8 @@ class _ValleyPageState extends State<ValleyPage> with TickerProviderStateMixin, 
     return out;
   }
 
+  static final _tagAt = [for (var d = 4.0; d < 80; d += 3) d, for (var d = 1.0; d > -90; d -= 3) d];
+
   /// From above: the years down the side, and everyone's name on their path.
   List<Widget> _above(DiaryStore store, Size size, double k) {
     final lens = Lens(_cam, size), w = _world!, map = w.map, out = <Widget>[], pad = MediaQuery.viewPaddingOf(context), floor = size.height - (_m.u > .5 ? 235 : 120) - pad.bottom;
@@ -1028,8 +1033,8 @@ class _ValleyPageState extends State<ValleyPage> with TickerProviderStateMixin, 
     final top = pad.top + (w.look.only == null ? 92 : 122);
     for (var y = map.nowT.floor(); y > map.born; y--) {
       final z = map.zOf(y.toDouble());
-      if (z > z0 + 40) continue;
-      if (z < z0 - 300) break;
+      if (z < z0 - 300) continue;
+      if (z > z0 + 80) break;
       final s = lens.at(-20, 0, z);
       if (s == null || s.dy < top || s.dy > floor || (lastY - s.dy).abs() < 34) continue;
       lastY = s.dy;
@@ -1038,12 +1043,12 @@ class _ValleyPageState extends State<ValleyPage> with TickerProviderStateMixin, 
     for (final t in map.trails) {
       final p = store.person(t.id);
       if (p == null || t.isYou) continue;
-      for (var dz = 4.0; dz > -110; dz -= 3) {
+      // Below where you are if there's room, or else above.
+      for (final dz in _tagAt) {
         final z = z0 + dz;
-        if (z > t.z1 || z < t.z0 + 1) continue;
+        if (z > t.z1 || z < t.z0 + 1 || z < map.todayZ + 1) continue;
         final x = t.at(z), s = lens.at(x, map.ground(x, z) + .3, z);
-        if (s == null || s.dy > floor) continue;
-        if (s.dy < 150) break;
+        if (s == null || s.dy > floor || s.dy < 150) continue;
         final width = math.min(150.0, 28.0 + p.called.length * 9), r = Rect.fromCenter(center: Offset(s.dx.clamp(44 + width / 2, size.width - width / 2 - 8), s.dy), width: width, height: 34);
         if (used.any((u) => u.overlaps(r))) continue;
         used.add(r);

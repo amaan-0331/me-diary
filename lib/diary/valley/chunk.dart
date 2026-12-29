@@ -109,16 +109,19 @@ class Shade {
 
 /// One stretch of the valley, [size] deep.
 class Chunk {
-  Chunk(this.index, this.land, this.fallow, this.plain, this.fields, this.paths, this.edges, this.stands, this.crops, this.casts, this.pools, this.crowns, this.trees, this.lanterns);
+  Chunk(this.index, this.land, this.mist, this.fallow, this.plain, this.fields, this.paths, this.edges, this.stands, this.crops, this.casts, this.pools, this.crowns, this.trees, this.lanterns);
 
   static const size = 48.0;
 
-  /// Chunk 0 runs from z = 0 back to -[size]; chunk -1 is in front of it.
+  /// Chunk 0 runs from z = 0 on to -[size]; chunk -1 came before it.
   static int at(double z) => (-z / size).floor();
   static double near(int i) => -i * size;
 
   final int index;
   final Shape land, fields, paths, stands;
+
+  /// The haze over the far end of the valley ahead.
+  final Shape mist;
 
   /// The days between, furrow by furrow, and what's enough of them further off.
   final Shape fallow, plain;
@@ -161,10 +164,88 @@ class Shaper {
     final z0 = Chunk.near(index), z1 = z0 - Chunk.size;
     final fields = _fields(z0, z1), trees = _trees(index, z0, z1);
     final edges = ShapeBuilder(), paths = _paths(z0, z1, edges);
-    return Chunk(index, _land(z0), _fallows.build(), _plains.build(), fields, paths, edges.build(), _stands(z0, z1), _crops.build(), _casts(z0, z1, trees), _pools(z0, z1), _crowns(z0, z1), trees, _lanterns(z0, z1));
+    return Chunk(index, _land(z0), _mist(z0), _fallows.build(), _plains.build(), fields, paths, edges.build(), _stands(z0, z1), _crops.build(), _casts(z0, z1, trees), _pools(z0, z1), _crowns(z0, z1), trees, _lanterns(z0, z1));
   }
 
   bool _dim(Memory m) => look.only != null && !m.people.contains(look.only);
+
+  /// A soft haze over the far end of the valley ahead, where it meets the
+  /// hills.
+  Shape _mist(double z0) {
+    final a = ShapeBuilder(), first = lin(shade.light.first), glow = lin(shade.light.glow);
+    if (map.beyond(z0 - Chunk.size) <= 90) return a.build();
+    const rows = 12;
+    final w = _xs.length;
+    for (var j = 0; j <= rows; j++) {
+      final z = z0 - j * Chunk.size / rows, s = map.beyond(z);
+      for (final x in _xs) {
+        a.v(x, map.ground(x, z) + .06, z, first + (glow - first) * smooth(150, 300, s), .86 * smooth(95, 250, s));
+      }
+      if (j == 0 || s <= 90) continue;
+      for (var i = 0; i < w - 1; i++) {
+        final k = (j - 1) * w + i;
+        a.quad(k, k + 1, k + w, k + w + 1);
+      }
+    }
+    return a.build();
+  }
+
+  // The wild land ahead ---------------------------------------------------------
+
+  static final _meadow = lin(const Color(0xFF86A95E)), _wild = [for (final c in const [Color(0xFFF2C14E), Color(0xFFE77F67), Color(0xFF9B8AE0), Color(0xFFF6EBD2), Color(0xFFEE9DB5)]) lin(c)];
+
+  /// Which flowers grow somewhere, and how thickly: they come in drifts.
+  (int, double) _drift(double x, double z) {
+    final k = noise(x * .075 + 60, z * .075), which = (noise(x * .03 + 17, z * .03 + 4) * 1.7 * _wild.length).floor() % _wild.length;
+    return (which, smooth(.5, .72, k));
+  }
+
+  /// Grass and wild flowers, of every colour a day could be: nobody has
+  /// planted anything here yet.
+  void _wilds(double z0, double z1) {
+    final a = _crops, light = shade.light;
+    if (map.beyond(z1) < 0 || map.beyond(z0) > 74) return;
+    vm.Vector3 paint(vm.Vector3 b, double k) => shade.of(b, 0, 1, 0, light.fields * k, light.holds * .7);
+    final foot = paint(_meadow, .62), tip = paint(_meadow, 1.25), stem = paint(_meadow, .7);
+    final heads = [for (final c in _wild) (paint(c, 1.5), paint(c, .95))];
+    for (var i = (z1 / .82).ceil(); i * .82 < z0; i++) {
+      for (var j = -32; j < 32; j++) {
+        final r = hash(i, j), r2 = hash(j + 90, i), x = (j + r) * .92, z = i * .82 - r2 * .8, s = map.beyond(z);
+        // Thinner the further off, where it no longer shows.
+        if (s < 1.5 || hash(i + 7, j + 3) > .95 - .6 * smooth(22, 74, s) || _busy(x, z, .3)) continue;
+        final y = map.ground(x, z) + .02, big = 1 + .9 * smooth(16, 60, s);
+        final (which, thick) = _drift(x, z);
+        void blade(double at, double lean, double wide, double tall, vm.Vector3 f, vm.Vector3 t) =>
+            a.tri(a.v(x + at - wide, y, z, f), a.v(x + at + wide, y, z, f), a.v(x + at + lean, y + tall, z, t));
+        if (r2 < thick * .8) {
+          final h = (.36 + .3 * r) * big, w = (.085 + .05 * r) * big;
+          final (top, under) = heads[r > .86 ? (which + 1) % heads.length : which];
+          blade(0, 0, .02, h, stem, stem);
+          final l = a.v(x - w, y + h, z, top), b = a.v(x, y + h - w * .7, z + .03, under), t = a.v(x, y + h + w * .85, z + .03, top), e = a.v(x + w, y + h, z, top);
+          a
+            ..tri(l, b, t)
+            ..tri(t, b, e);
+        } else {
+          final h = (.26 + .3 * r) * big;
+          blade(-.06, -.1, .035, h, foot, tip);
+          blade(.05, .07, .035, h * 1.25, foot, tip);
+        }
+      }
+    }
+  }
+
+  /// Trees in blossom, a few together, down in the valley ahead.
+  void _blossoms(ShapeBuilder a, double z0, double z1) {
+    for (var i = (z1 / 9).ceil(); i * 9 < z0; i++) {
+      for (var j = -6; j < 6; j++) {
+        final x = (j + hash(i, j + 200)) * 8.5, z = i * 9.0 - hash(j, i + 300) * 7, s = map.beyond(z);
+        if (s < 26 || s > 215 || x.abs() < 6.5 - s * .02 || map.shore(x, z) < 1.22) continue;
+        if (noise(x * .045 + 30, z * .045) < .52 || hash(i + 31, j) > .62) continue;
+        final c = const [Color(0xFFF08BA6), Color(0xFF86B84A), Color(0xFFF0A63C), Color(0xFF5FA860)][(hash(i, j) * 4).floor()];
+        landmark(a, shade, look.hour, Big.tree, c, vm.Vector3(x, map.ground(x, z) - .1, z), scale: .62 + .5 * hash(j + 5, i), holds: .85);
+      }
+    }
+  }
 
   Shape _land(double z0) {
     final a = ShapeBuilder(), low = lin(const Color(0xFF7C8F63)), high = lin(const Color(0xFF8A7A86));
@@ -173,7 +254,15 @@ class Shaper {
       final z = z0 - j * Chunk.size / rows;
       for (final x in _xs) {
         final y = map.ground(x, z), k = smooth(6, 34, y);
-        a.v(x, y, z, shade.ground(map, low + (high - low) * k, x, z, (.8 + .3 * noise(x * .3, z * .3)) * shade.light.soil));
+        var c = low + (high - low) * k;
+        final s = map.beyond(z);
+        if (s > 0) {
+          // A meadow, with the flowers too far off to see one by one.
+          final (which, thick) = _drift(x, z);
+          final green = _meadow + (high - _meadow) * (k * .8);
+          c = c + (green + (_wild[which] - green) * (.5 * thick * smooth(18, 60, s) * smooth(44, 26, x.abs())) - c) * smooth(0, 9, s);
+        }
+        a.v(x, y, z, shade.ground(map, c, x, z, (.8 + .3 * noise(x * .3, z * .3)) * shade.light.soil));
       }
     }
     final w = _xs.length;
@@ -227,7 +316,8 @@ class Shaper {
         if (near <= z1) break;
         if (near > z0) continue;
         final here = _planted[(c, r)];
-        if (here == null && (settled == 0 || hash(c + 31, r) > settled)) continue;
+        // Nobody has farmed the land ahead yet.
+        if (here == null && (settled == 0 || hash(c + 31, r) > settled * (1 - smooth(-4, 9, map.beyond(near))))) continue;
         final za = near - .22, zb = _rowZ(c, r + 1) + .22;
         if (here == null) {
           final soil = _fallowLin[(hash(c, r + 5) * _fallow.length).floor()], along = hash(r, c) > .5, k = shade.light.soil, holds = shade.light.holds * .6;
@@ -244,6 +334,7 @@ class Shaper {
         }
       }
     }
+    _wilds(z0, z1);
     return a.build();
   }
 
@@ -477,7 +568,7 @@ class Shaper {
       final side = c * .46 + shade._shade * .05, foot = side * .7;
       List<int>? last, lastSides;
       for (var i = i0; i <= i1; i++) {
-        final x = t.x[i], z = t.z0 + i * Trail.step, w = t.wide[i] * broad, up = t.lift[i], out = w + .11;
+        final x = t.x[i], z = t.z0 + i * Trail.step, w = t.wide[i] * broad, up = t.lift[i], out = w + .11 * math.min(1, w * 5);
         final yl = map.ground(x - w, z), yr = map.ground(x + w, z);
         final now = [a.v(x - w, yl + up, z, c), a.v(x + w, yr + up, z, c)];
         final sides = [e.v(x - out, yl + .1, z, foot), e.v(x - w, yl + up, z, side), e.v(x + w, yr + up, z, side), e.v(x + out, yr + .1, z, foot)];
@@ -503,6 +594,7 @@ class Shaper {
       final (x, z) = map.landmark(m);
       landmark(a, shade, look.hour, m.big!, m.color, vm.Vector3(x, map.ground(x, z), z), dim: _dim(m));
     }
+    _blossoms(a, z0, z1);
     return a.build();
   }
 
@@ -525,7 +617,7 @@ class Shaper {
     for (var k = 0; k < 300; k++) {
       final side = r.nextBool() ? 1 : -1, x = side * (35 + math.pow(r.nextDouble(), 1.6) * 80).toDouble(), z = z0 - r.nextDouble() * Chunk.size;
       final turn = r.nextDouble() * 6, s = .8 + r.nextDouble() * 1.3, tall = s * (1 + r.nextDouble() * .5);
-      if (noise(x * .06 + 40, z * .06) < .47) continue;
+      if (noise(x * .06 + 40, z * .06) < .47 || map.shore(x, z) < 1.2) continue;
       out.addAll([x, map.ground(x, z) - .2, z, turn, s, tall]);
     }
     final (i0, i1) = map.between(z0, z1);
@@ -541,11 +633,11 @@ class Shaper {
     for (var i = i0; i < i1; i++) {
       final m = map.memories[i];
       if (m.big == null || _dim(m)) continue;
-      final (n0, _) = map.between(m.z + 15, m.z);
-      if ([for (var k = n0; k < i; k++) map.memories[k]].any((o) => o.big != null)) continue;
+      final (_, n1) = map.between(m.z + 15, m.z);
+      if ([for (var k = i + 1; k < n1; k++) map.memories[k]].any((o) => o.big != null)) continue;
       for (var k = 0; k < 6; k++) {
         final side = k.isEven ? 1 : -1, r = hashOf(m.id, 20 + k), z = m.z + 8.2 + (k ~/ 2) * 2.1 + r * .8, x = map.ownX(z) + side * (3.5 + .5 * hashOf(m.id, 30 + k));
-        if (z > map.todayZ - 4 || _busy(x, z, .75)) continue;
+        if (_busy(x, z, .75)) continue;
         out.addAll([x, map.ground(x, z) - .1, z, r * 6, .5 + r * .1, 1.25 + r * .5]);
       }
     }
@@ -569,16 +661,16 @@ class Shaper {
 
 /// The days that mattered stand up out of the valley, so you can find your
 /// way by them.
-void landmark(ShapeBuilder a, Shade shade, Hour hour, Big kind, Color color, vm.Vector3 o, {bool dim = false}) {
+void landmark(ShapeBuilder a, Shade shade, Hour hour, Big kind, Color color, vm.Vector3 o, {bool dim = false, double scale = 1, double holds = 0}) {
   // The arch is tall and wide enough to walk through.
-  final size = kind == Big.arch ? 1.75 : 1.0, dark = hour != Hour.day, own = (dark ? .3 : .12), all = dim ? .45 : 1.0;
-  final tint = shade._shade, sky = tint * (3 / (tint.x + tint.y + tint.z)) * .5 + vm.Vector3.all(.5);
+  final size = kind == Big.arch ? 1.75 : scale, dark = hour != Hour.day, own = (dark ? .3 : .12), all = dim ? .45 : (holds > 0 && hour == Hour.night ? .5 : 1.0);
+  final tint = shade._shade, cool = .5 * (1 - holds), sky = tint * (3 / (tint.x + tint.y + tint.z)) * cool + vm.Vector3.all(1 - cool);
   final (foot, top) = switch (kind) { Big.tree => (1.6, 6.0), Big.arch => (0.0, 3.4), Big.house => (0.0, 2.2), Big.tower => (0.0, 5.0), Big.pond => (-1.0, .2) };
   void face(List<List<double>> q, List<double> n, Color c, [double boost = 1, bool glow = false]) {
     // They face you with the sun behind them, so they carry some light of
     // their own or they'd be black shapes: the cool light of the sky, so the
     // side in shade is another colour and not only a darker one.
-    final b = lin(c), k = (glow ? b * 1.1 : shade.of(b, n[0], n[1], n[2], boost) + (vm.Vector3(b.x * sky.x, b.y * sky.y, b.z * sky.z) * (own * boost))) * all;
+    final b = lin(c), k = (glow ? b * 1.1 : shade.of(b, n[0], n[1], n[2], boost, holds) + (vm.Vector3(b.x * sky.x, b.y * sky.y, b.z * sky.z) * (own * boost))) * all;
     // Darker towards the ground, where less of the sky gets in.
     final v = [for (final p in q) a.v(o.x + p[0] * size, o.y + p[1] * size, o.z + p[2] * size, glow ? k : k * (.7 + .42 * smooth(foot, top, p[1])))];
     for (var i = 1; i < v.length - 1; i++) {
@@ -617,7 +709,8 @@ void landmark(ShapeBuilder a, Shade shade, Hour hour, Big kind, Color color, vm.
   const wood = Color(0xFF7A5A54), stone = Color(0xFFC9B8B4), lit = Color(0xFFFFD58A);
   switch (kind) {
     case Big.tree:
-      final c = Color.lerp(color, const Color(0xFFFFB7C0), .45)!;
+      // A big day's is in blossom; a wild one is its own colour.
+      final c = Color.lerp(color, const Color(0xFFFFB7C0), holds > 0 ? .08 : .45)!;
       post(0, 0, 0, 2.9, .34, .2, wood);
       for (final (x, y, z, r) in const [(0.0, 4.6, 0.0, 1.75), (-1.25, 3.7, .3, 1.25), (1.3, 3.8, .1, 1.3), (.2, 3.6, 1.0, 1.15), (.1, 3.7, -1.1, 1.2)]) {
         blob(x, y, z, r, c, 1.15);

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../entry_page.dart';
@@ -10,6 +11,7 @@ import '../model.dart';
 import '../person_page.dart';
 import '../store.dart';
 import '../theme.dart';
+import '../valley/pieces.dart' show Steps;
 import '../when_sheet.dart';
 import '../sky/wish.dart';
 import '../widgets.dart';
@@ -21,7 +23,7 @@ import 'people_page.dart';
 
 /// Lines: everyone in your life as a line through the years. Partners
 /// twine, children branch off their parents, memories glow as you pass
-/// them. Tap to play your life back; drag to move; pinch to zoom.
+/// them. Drag to move, pinch to zoom, tap a line to see who, twice for today.
 class LinesPage extends StatefulWidget {
   const LinesPage({super.key});
 
@@ -44,7 +46,7 @@ class _LinesPageState extends State<LinesPage> {
       _revision = store.revision;
       final data = buildLines(store);
       if (_c == null) {
-        _c = LinesController(data: data);
+        _c = LinesController(data: data, roomy: true)..onPass = _passed;
       } else {
         _c!.data = data;
       }
@@ -61,7 +63,7 @@ class _LinesPageState extends State<LinesPage> {
     if (nav.tab == 1 && at != null) {
       nav.linesAt = null;
       _touched = true;
-      _c?.goTo(at, duration: 1.1);
+      _c?.goToMemory(nav.linesOf, at, duration: 1.1);
     }
     _maybeWish();
   }
@@ -86,6 +88,14 @@ class _LinesPageState extends State<LinesPage> {
     super.dispose();
   }
 
+  /// A tick under the finger for each memory, but never a buzz of them.
+  final _ticked = Stopwatch()..start();
+  void _passed() {
+    if (_ticked.elapsedMilliseconds < 70) return;
+    _ticked.reset();
+    HapticFeedback.selectionClick();
+  }
+
   void _touch() {
     if (!_touched) setState(() => _touched = true);
   }
@@ -96,6 +106,9 @@ class _LinesPageState extends State<LinesPage> {
     final store = DiaryScope.of(context);
     final alone = store.people.length == 1;
     final noBirthday = store.you.since == null;
+    final any = c.data.memories.isNotEmpty;
+    // Someone who writes about their own days has a line worth seeing already.
+    final start = noBirthday || (alone && store.entries.length < 3);
     return SafeArea(
       bottom: false,
       child: Column(
@@ -136,24 +149,23 @@ class _LinesPageState extends State<LinesPage> {
                     },
                   ),
                 ),
-                ValueListenableBuilder<LinesStatus>(
-                  valueListenable: c.status,
-                  builder: (context, s, _) => (s.zoom - 1).abs() > .05
-                      ? Padding(
-                          padding: const EdgeInsets.only(right: 8, bottom: 4),
-                          child: Pill(
-                            filled: false,
-                            height: 36,
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            onTap: () => c.setZoom(1),
-                            child: Semantics(
-                              label: 'Back to the usual zoom',
-                              child: Text('${s.zoom.toStringAsFixed(1)}×', style: Txt.sans(13, color: Tone.soft, weight: FontWeight.w600)),
-                            ),
-                          ),
-                        )
-                      : const SizedBox.shrink(),
-                ),
+                if (c.data.memories.length > 1)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8, bottom: 4),
+                    child: ValueListenableBuilder<bool>(
+                      valueListenable: c.playingNow,
+                      builder: (context, playing, _) => RoundButton(
+                        icon: playing ? FluentIcons.pause_24_regular : FluentIcons.play_24_regular,
+                        label: playing ? 'Pause' : 'Play your life back',
+                        filled: true,
+                        color: playing ? Tone.amber : Tone.text,
+                        onTap: () {
+                          c.toggle();
+                          _touch();
+                        },
+                      ),
+                    ),
+                  ),
                 Padding(
                   padding: const EdgeInsets.only(bottom: 4),
                   child: RoundButton(
@@ -173,152 +185,131 @@ class _LinesPageState extends State<LinesPage> {
                 children: [
                   Positioned.fill(
                     child: Semantics(
-                      label: 'Timeline of the people in your life. Tap a line to see who it is, drag up and down through the years or sideways to look around, pinch to zoom.',
+                      label: 'Timeline of the people in your life. Tap a line to see who it is, drag up and down through the years or sideways to look around, pinch to zoom, tap twice for today.',
                       child: LinesView(controller: c, onInteract: _touch),
                     ),
                   ),
                   Positioned(
                     top: 10,
                     right: 12,
-                    child: ValueListenableBuilder<bool>(
-                      valueListenable: c.offCenter,
-                      builder: (context, off, _) => AnimatedOpacity(
-                        opacity: off ? 1 : 0,
-                        duration: const Duration(milliseconds: 180),
-                        child: IgnorePointer(
-                          ignoring: !off,
-                          child: Pill(
-                            height: 32,
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            onTap: () => c.recenter(),
-                            child: Row(mainAxisSize: MainAxisSize.min, children: [
-                              const Icon(FluentIcons.target_16_regular, size: 16, color: Tone.amber),
-                              const SizedBox(width: 6),
-                              Text('Back to you', style: Txt.sans(13, weight: FontWeight.w600)),
-                            ]),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (alone || noBirthday)
-                    Positioned(
-                      left: 58,
-                      right: 14,
-                      bottom: 14,
-                      child: _StartCard(
-                        alone: alone,
-                        noBirthday: noBirthday,
-                        onBirthday: () => askBirthday(context),
-                        onAssistant: () => Navigator.push(context, AssistantPage.route()),
-                        onAdd: () {
-                          final p = store.addPerson('', group: PersonGroup.family);
-                          Navigator.push(context, EditPersonPage.route(p.id, isNew: true));
-                        },
-                      ),
-                    )
-                  else
-                    Positioned(
-                      left: 58,
-                      right: 14,
-                      bottom: 14,
-                      child: ValueListenableBuilder<String?>(
-                        valueListenable: c.selected,
-                        builder: (context, id, _) => id != null && c.data.byId[id] != null
-                            ? _Selected(
-                                key: ValueKey(id),
-                                line: c.data.byId[id]!,
-                                person: store.person(id),
-                                about: store.person(id) == null ? '' : store.describe(store.person(id)!),
-                                memories: c.data.memories.where((m) => m.who == id).length,
-                                onClose: () => c.select(null),
-                                onOpen: () => Navigator.push(context, PersonPage.route(id)),
-                                onDate: () => Navigator.push(context, EditPersonPage.route(id)),
-                              )
-                            : _CaptionSwitch(caption: c.caption, people: () => c.data.byId, showHint: !_touched),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          Container(
-            decoration: const BoxDecoration(border: Border(top: BorderSide(color: Tone.rule))),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Row(
-              children: [
-                _Control(icon: FluentIcons.previous_20_regular, label: 'Start', semantic: 'Jump to the beginning', onTap: () => _act(c.toStart)),
-                _Control(icon: FluentIcons.chevron_up_20_regular, label: 'Memory', semantic: 'Previous memory', onTap: () => _act(c.previousMemory)),
-                Expanded(
-                  child: Center(
-                    child: ValueListenableBuilder<bool>(
-                      valueListenable: c.playingNow,
-                      builder: (context, playing, _) => Semantics(
-                        button: true,
-                        label: playing ? 'Pause' : 'Play',
-                        child: Material(
-                          color: Tone.amber,
-                          shape: const CircleBorder(),
-                          child: InkWell(
-                            customBorder: const CircleBorder(),
-                            onTap: () => _act(c.toggle),
-                            child: SizedBox(
-                              width: 56,
-                              height: 56,
-                              child: Icon(playing ? FluentIcons.pause_24_filled : FluentIcons.play_24_filled, color: Tone.onAmber),
+                    child: ListenableBuilder(
+                      listenable: Listenable.merge([c.offCenter, c.past]),
+                      builder: (context, _) {
+                        final away = c.past.value || c.offCenter.value;
+                        return AnimatedOpacity(
+                          opacity: away ? 1 : 0,
+                          duration: const Duration(milliseconds: 180),
+                          child: IgnorePointer(
+                            ignoring: !away,
+                            child: ExcludeSemantics(
+                              excluding: !away,
+                              child: Pill(
+                                height: 36,
+                                padding: const EdgeInsets.symmetric(horizontal: 16),
+                                onTap: c.home,
+                                child: Text('Today', style: Txt.sans(14, weight: FontWeight.w600)),
+                              ),
                             ),
                           ),
-                        ),
+                        );
+                      },
+                    ),
+                  ),
+                  Positioned.fill(
+                    child: ValueListenableBuilder<bool>(
+                      valueListenable: c.past,
+                      builder: (context, past, _) => Stack(
+                        children: [
+                          // Out of the way of the memories once you go looking.
+                          if (start && !(past && any))
+                            Positioned(
+                              left: 58,
+                              right: 14,
+                              bottom: 14,
+                              child: _StartCard(
+                                alone: alone,
+                                noBirthday: noBirthday,
+                                onBirthday: () => askBirthday(context),
+                                onAssistant: () => Navigator.push(context, AssistantPage.route()),
+                                onAdd: () {
+                                  final p = store.addPerson('', group: PersonGroup.family);
+                                  Navigator.push(context, EditPersonPage.route(p.id, isNew: true));
+                                },
+                              ),
+                            )
+                          else ...[
+                            Positioned(
+                              left: 14,
+                              right: 80,
+                              bottom: 14,
+                              child: _Drags(
+                                controller: c,
+                                child: ValueListenableBuilder<String?>(
+                                  valueListenable: c.selected,
+                                  builder: (context, id, _) => id != null && c.data.byId[id] != null
+                                      ? _Selected(
+                                          key: ValueKey(id),
+                                          line: c.data.byId[id]!,
+                                          person: store.person(id),
+                                          about: store.person(id) == null ? '' : store.describe(store.person(id)!),
+                                          memories: id == c.data.youId ? store.entries.length : c.data.memories.where((m) => m.who == id).length,
+                                          onClose: () => c.select(null),
+                                          onOpen: () => Navigator.push(context, PersonPage.route(id)),
+                                          onDate: () => Navigator.push(context, EditPersonPage.route(id)),
+                                        )
+                                      : _CaptionSwitch(caption: c.caption, people: () => c.data.byId, showHint: !_touched),
+                                ),
+                              ),
+                            ),
+                            if (any)
+                              Positioned(
+                                right: 14,
+                                bottom: 14,
+                                child: Steps(
+                                  color: Tone.card,
+                                  canOn: past,
+                                  canBack: true,
+                                  onStep: (way) {
+                                    _touch();
+                                    way < 0 ? c.nextMemory() : c.previousMemory();
+                                  },
+                                  onHold: (way) => c.hold(-way),
+                                ),
+                              ),
+                          ],
+                        ],
                       ),
                     ),
                   ),
-                ),
-                _Control(icon: FluentIcons.chevron_down_20_regular, label: 'Memory', semantic: 'Next memory', onTap: () => _act(c.nextMemory)),
-                _Control(icon: FluentIcons.next_20_regular, label: 'Today', semantic: 'Jump to today', onTap: () => _act(c.toNow)),
-              ],
+                ],
+              ),
             ),
           ),
         ],
       ),
     );
   }
-
-  void _act(VoidCallback f) {
-    f();
-    _touch();
-  }
 }
 
-class _Control extends StatelessWidget {
-  const _Control({required this.icon, required this.label, required this.semantic, required this.onTap});
+/// The card over the timeline moves it too, so nowhere is out of reach of a
+/// thumb: up and down through the years, sideways a memory at a time.
+class _Drags extends StatelessWidget {
+  const _Drags({required this.controller, required this.child});
 
-  final IconData icon;
-  final String label;
-  final String semantic;
-  final VoidCallback onTap;
+  final LinesController controller;
+  final Widget child;
 
   @override
-  Widget build(BuildContext context) => Expanded(
-        child: Semantics(
-          button: true,
-          label: semantic,
-          excludeSemantics: true,
-          child: InkResponse(
-            onTap: onTap,
-            radius: 32,
-            child: SizedBox(
-              height: 56,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(icon, size: 22, color: Tone.soft),
-                  const SizedBox(height: 3),
-                  Text(label, style: Txt.sans(11, color: Tone.sub)),
-                ],
-              ),
-            ),
-          ),
-        ),
+  Widget build(BuildContext context) => GestureDetector(
+        excludeFromSemantics: true,
+        onVerticalDragUpdate: (d) => controller.dragBy(Offset(0, d.delta.dy)),
+        onVerticalDragEnd: (d) => controller.letGo(d.velocity.pixelsPerSecond.dy),
+        onHorizontalDragEnd: (d) {
+          final v = d.velocity.pixelsPerSecond.dx;
+          if (v.abs() < 200) return;
+          v < 0 ? controller.nextMemory() : controller.previousMemory();
+        },
+        child: child,
       );
 }
 
@@ -371,7 +362,7 @@ class _CaptionSwitchState extends State<_CaptionSwitch> {
         : widget.showHint
             ? Padding(
                 padding: const EdgeInsets.only(bottom: 2),
-                child: Text('Tap a line to see who · drag through the years · pinch to zoom', textAlign: TextAlign.center, style: Txt.sans(12, color: Tone.faint)),
+                child: Text('Drag through the years · tap a line to see who · pinch to zoom', textAlign: TextAlign.center, style: Txt.sans(12, color: Tone.faint)),
               )
             : const SizedBox.shrink();
     return AnimatedSwitcher(
@@ -408,7 +399,7 @@ class _Caption extends StatelessWidget {
                   children: [
                     Dot(color),
                     const SizedBox(width: 8),
-                    Text(person?.name ?? '', style: Txt.sans(12, color: color, weight: FontWeight.w600)),
+                    Text(person == null || person!.isYou ? 'You' : person!.name, style: Txt.sans(12, color: color, weight: FontWeight.w600)),
                     Text(' · ${memory.when}', style: Txt.sans(12, color: Tone.sub)),
                   ],
                 ),
