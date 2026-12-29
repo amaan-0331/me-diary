@@ -147,6 +147,7 @@ class ValleyWorld {
 
   final _chunks = <int, (int version, Node node)>{};
   double _eye = 0;
+  int? _near;
 
   /// Everything near [z] has arrived in its latest form.
   bool ready(double z) => _chunks[Chunk.at(z)]?.$1 == _version;
@@ -178,6 +179,9 @@ class ValleyWorld {
     }
   }
 
+  /// Near enough to tell one plant from another.
+  bool _close(int i) => i >= Chunk.at(_eye + 20) && i <= Chunk.at(_eye - 90);
+
   static var _upward = Float32List(0);
   static Float32List _up(int n) {
     if (_upward.length < n) {
@@ -191,41 +195,82 @@ class ValleyWorld {
 
   /// One material for all the land in each layer, so the weather can dim it at
   /// once; and one for what shines by itself.
-  final _ground = [for (var i = 0; i < 4; i++) UnlitMaterial()..depthLayer = i..doubleSided = true];
+  final _ground = [for (var i = 0; i < 5; i++) UnlitMaterial()..depthLayer = i..doubleSided = true];
   final _pines = UnlitMaterial(), _lit = UnlitMaterial()..doubleSided = true;
 
-  Node _mesh(Shape s, {int layer = 0, bool lit = false}) => Node(
+  /// What stands up from the land or behind it: no cloud's shadow on it.
+  final _plain = UnlitMaterial()..doubleSided = true;
+
+  /// Shadows, and over them the light of the lanterns.
+  final _shadow = UnlitMaterial()
+    ..alphaMode = AlphaMode.blend
+    ..doubleSided = true
+    ..depthLayer = 5
+    ..renderOrder = -2;
+  final _pool = UnlitMaterial()
+    ..alphaMode = AlphaMode.blend
+    ..blending = MaterialBlending.additive
+    ..doubleSided = true
+    ..depthLayer = 6
+    ..renderOrder = -1;
+
+  Node _mesh(Shape s, {int layer = 0, bool lit = false, UnlitMaterial? as}) => Node(
         mesh: Mesh(
           MeshGeometry.fromArrays(
             positions: s.p,
             normals: _up(s.p.length),
             colors: s.c,
+            texCoords: s.u,
             indices: s.i,
             bounds: vm.Aabb3.minMax(vm.Vector3(s.low.$1, s.low.$2, s.low.$3), vm.Vector3(s.high.$1, s.high.$2, s.high.$3)),
             retainCpuData: false,
           ),
-          lit ? _lit : _ground[layer],
+          as ?? (lit ? _lit : _ground[layer]),
         ),
       );
 
   void _put(Chunk c) {
     final node = Node(), living = _Living();
-    for (final (s, layer) in [(c.land, 0), (c.stands, 0), (c.fields, 1), (c.paths, 2)]) {
+    for (final (s, layer) in [(c.land, 0), (c.fields, 2), (c.paths, 3)]) {
       if (!s.isEmpty) node.add(_mesh(s, layer: layer));
     }
+    if (!c.stands.isEmpty) node.add(_mesh(c.stands, as: _plain));
+    // What only shows close by, and what stands in for it further off: half
+    // the work for the graphics chip, and no difference you can see.
+    void only(bool near, Node n) {
+      (near ? living.fine : living.rough).add(n);
+      node.add(n);
+    }
+
+    for (final (s, m) in [(c.fallow, _ground[1]), (c.edges, _ground[3]), (c.casts, _shadow), (c.pools, _pool)]) {
+      if (!s.isEmpty) only(true, _mesh(s, as: m));
+    }
+    if (!c.plain.isEmpty) only(false, _mesh(c.plain, layer: 1));
+    if (!c.crops.isEmpty) {
+      final z = Chunk.near(c.index) - Chunk.size / 2;
+      living
+        ..crops = _mesh(c.crops, as: _plain)
+        ..foot = _map.ground(_map.ownX(z), z)
+        ..middle = z;
+      only(true, living.crops!);
+    }
     for (final (x, y, z, s) in c.crowns) {
-      final n = _mesh(s)..localTransform = vm.Matrix4.translationValues(x, y, z);
+      final n = _mesh(s, as: _plain)..localTransform = vm.Matrix4.translationValues(x, y, z);
       living.crowns.add((x, y, z, n));
       node.add(n);
     }
     if (c.trees.isNotEmpty) {
-      final m = living.pines = InstancedMesh(geometry: _pine(), material: _pines);
+      final m = living.pines = InstancedMesh(geometry: _pine(), material: _pines), far = InstancedMesh(geometry: _pine(far: true), material: _pines);
       for (var i = 0; i < c.trees.length; i += 6) {
         final t = c.trees;
-        m.addInstance(vm.Matrix4.compose(vm.Vector3(t[i], t[i + 1], t[i + 2]), vm.Quaternion.axisAngle(vm.Vector3(0, 1, 0), t[i + 3]), vm.Vector3(t[i + 4], t[i + 5], t[i + 4])));
+        final at = vm.Matrix4.compose(vm.Vector3(t[i], t[i + 1], t[i + 2]), vm.Quaternion.axisAngle(vm.Vector3(0, 1, 0), t[i + 3]), vm.Vector3(t[i + 4], t[i + 5], t[i + 4]));
+        m.addInstance(at);
+        far.addInstance(at);
       }
-      node.add(Node()..addComponent(InstancedMeshComponent(m)));
+      only(true, Node()..addComponent(InstancedMeshComponent(m)));
+      only(false, Node()..addComponent(InstancedMeshComponent(far)));
     }
+    living.near(_close(c.index));
     if (c.lanterns.isNotEmpty) {
       final m = living.lanterns = InstancedMesh(geometry: _lantern(), material: _lit);
       for (var i = 0; i < c.lanterns.length; i += 4) {
@@ -245,25 +290,31 @@ class ValleyWorld {
 
   // Shared pieces, made once for each light -----------------------------------
 
-  MeshGeometry? _pineGeometry, _lanternGeometry;
+  MeshGeometry? _pineGeometry, _farPineGeometry, _lanternGeometry;
 
   static MeshGeometry _geometry(ShapeBuilder b) {
     final s = b.build();
     return MeshGeometry.fromArrays(positions: s.p, normals: Float32List.fromList(_up(s.p.length)), colors: s.c, indices: s.i, retainCpuData: false);
   }
 
-  MeshGeometry _pine() => _pineGeometry ??= () {
-        final a = ShapeBuilder(), base = lin(const Color(0xFF55806A));
-        for (var tier = 0; tier < 3; tier++) {
-          final y0 = .35 + tier * .75, y1 = y0 + 1.35, w = .85 - tier * .22;
-          for (var k = 0; k < 6; k++) {
-            final p0 = k * math.pi / 3, p1 = p0 + math.pi / 3, mid = p0 + math.pi / 6;
-            final col = _shade.of(base, math.sin(mid), .5, math.cos(mid), .9 + tier * .08);
-            a.tri(a.v(math.sin(p0) * w, y0, math.cos(p0) * w, col), a.v(math.sin(p1) * w, y0, math.cos(p1) * w, col), a.v(0, y1, 0, col));
-          }
+  /// Three tiers of branches; from far off, one shape as big.
+  MeshGeometry _pine({bool far = false}) {
+    MeshGeometry make() {
+      final a = ShapeBuilder(), base = lin(const Color(0xFF55806A)), sides = far ? 5 : 6;
+      for (var tier = 0; tier < (far ? 1 : 3); tier++) {
+        final y0 = .35 + tier * .75, y1 = far ? 3.2 : y0 + 1.35, w = far ? .74 : .85 - tier * .22;
+        for (var k = 0; k < sides; k++) {
+          final p0 = k * 2 * math.pi / sides, p1 = p0 + 2 * math.pi / sides, mid = p0 + math.pi / sides;
+          final col = _shade.of(base, math.sin(mid), .5, math.cos(mid), .9 + tier * .08);
+          final low = col * (far ? .72 : .62 + tier * .12), tip = col * (far ? 1.24 : 1.12 + tier * .1);
+          a.tri(a.v(math.sin(p0) * w, y0, math.cos(p0) * w, low), a.v(math.sin(p1) * w, y0, math.cos(p1) * w, low), a.v(0, y1, 0, tip));
         }
-        return _geometry(a);
-      }();
+      }
+      return _geometry(a);
+    }
+
+    return far ? _farPineGeometry ??= make() : _pineGeometry ??= make();
+  }
 
   MeshGeometry _lantern() => _lanternGeometry ??= () {
         final a = ShapeBuilder();
@@ -292,21 +343,55 @@ class ValleyWorld {
         zenithColor: lin(l.zenith),
         horizonColor: lin(l.horizon),
         groundColor: lin(l.fog),
-        sunDirection: vm.Vector3(l.dir.$1, l.dir.$2, l.dir.$3),
+        // Drawn a little higher than it shines from, clear of the hills.
+        sunDirection: vm.Vector3(l.dir.$1, l.dir.$2 + (_look.hour == Hour.dusk ? .03 : 0), l.dir.$3),
         sunColor: lin(l.sun) * l.sunDisk * .22,
         sunSharpness: _look.hour == Hour.night ? 2600 : 420,
       ));
     scene.fog
       ..enabled = true
       ..mode = FogMode.exponential
-      ..color = lin(l.fog)
-      ..density = l.fogDensity;
+      ..color = lin(l.fog);
+    haze(0);
+    final under = l.cover == 0 ? null : _covers[_look.hour] ??= _cover(l);
+    for (final m in _ground) {
+      m.baseColorTexture = under;
+    }
+  }
+
+  /// The shadows of clouds, as a pattern that comes round again: soft patches
+  /// with clear sky between them.
+  static final _covers = <Hour, Texture2D>{};
+  static Texture2D _cover(Light l) {
+    const n = 128;
+    final px = Uint8List(n * n * 4);
+    double wave(int x, int y, int cells, int salt) {
+      final u = x * cells / n, v = y * cells / n, a = u.floor(), b = v.floor(), p = smooth(0, 1, u - a), q = smooth(0, 1, v - b);
+      double at(int i, int j) => hash((i % cells) + salt, (j % cells) + salt * 3);
+      return (at(a, b) * (1 - p) + at(a + 1, b) * p) * (1 - q) + (at(a, b + 1) * (1 - p) + at(a + 1, b + 1) * p) * q;
+    }
+
+    for (var y = 0; y < n; y++) {
+      for (var x = 0; x < n; x++) {
+        final k = l.cover * smooth(.5, .64, wave(x, y, 4, 11) * .72 + wave(x, y, 9, 23) * .28), o = (y * n + x) * 4;
+        // Blue is what's left when the sun is taken away.
+        px
+          ..[o] = (255 * (1 - k)).round()
+          ..[o + 1] = (255 * (1 - k * .86)).round()
+          ..[o + 2] = (255 * (1 - k * .55)).round()
+          ..[o + 3] = 255;
+      }
+    }
+    return Texture2D.fromPixels(px, n, n, sampling: const TextureSampling(maxAnisotropy: 1));
   }
 
   late GradientSkySource _dome;
 
-  /// From above the haze thins out, so the land reads as a map.
-  void haze(double up) => scene.fog.density = light.fogDensity * (1 + 6.5 * _air.sky.mist * (1 - up)) * (1 - .86 * up);
+  /// It lies low, so the tops of things stand clear of it: only real fog
+  /// reaches higher. From above it thins out, so the land reads as a map.
+  void haze(double up) => scene.fog
+    ..density = light.fogDensity * (1 + .12 * (1 - up) + 6.5 * _air.sky.mist * (1 - up)) * (1 - .86 * up)
+    ..heightFalloff = .03 * (1 - _air.sky.mist) * (1 - up);
 
   // The air -------------------------------------------------------------------
 
@@ -324,16 +409,29 @@ class ValleyWorld {
       return k + (vm.Vector3(y * .82, y * .94, y * 1.16) * dark - k) * (g * .86);
     }
 
+    // In fog the sky goes too, or the hills would be cut out against it.
+    final thick = air.sky.mist * (1 - up), haze0 = dull(l.fog, .62), horizon = dull(l.horizon, .5), zenith = dull(l.zenith, .8);
     _dome
-      ..zenithColor = dull(l.zenith, .8)
-      ..horizonColor = dull(l.horizon, .5)
-      ..groundColor = dull(l.fog, .62)
-      ..sunColor = lin(l.sun) * (l.sunDisk * .22 * (1 - g));
-    scene.fog.color = dull(l.fog, .62);
+      ..zenithColor = zenith + (haze0 - zenith) * (.55 * thick)
+      ..horizonColor = horizon + (haze0 - horizon) * math.min(1, 1.1 * thick)
+      ..groundColor = haze0
+      ..sunColor = lin(l.sun) * (l.sunDisk * .22 * (1 - g) * (1 - .8 * thick));
+    scene.fog.color = haze0;
     haze(up);
     final dim = vm.Vector4(1 - .42 * g, 1 - .34 * g, 1 - .2 * g, 1);
-    for (final m in [..._ground, _pines]) {
-      m.baseColorFactor = dim;
+    // From above the land steps back into the dark, so it's your life you see:
+    // the paths, what was planted, the lights and the big days.
+    final back = vm.Vector4(dim.x * (1 - .8 * up), dim.y * (1 - .82 * up), dim.z * (1 - .68 * up), 1);
+    for (final (i, m) in _ground.indexed) {
+      m.baseColorFactor = i < 2 ? back : dim;
+    }
+    _pines.baseColorFactor = back;
+    _plain.baseColorFactor = dim;
+    // Under a grey sky nothing has much of a shadow, and lamps look brighter.
+    _shadow.baseColorFactor = vm.Vector4(1, 1, 1, 1 - .8 * g);
+    _pool.baseColorFactor = vm.Vector4(1, 1, 1, (1 - up) * (1 + .25 * g));
+    for (final m in _ground) {
+      m.baseColorTextureTransform.offset.setValues(-_air.drift * 1.1 / ShapeBuilder.sky, -_air.drift * .35 / ShapeBuilder.sky);
     }
     _sway(z);
     _burn();
@@ -351,6 +449,11 @@ class ValleyWorld {
       final l = _living[i];
       if (l == null) continue;
       // A lean is what the y axis gives to x: feet stay where they are.
+      if (l.crops case final n? when n.visible) {
+        // All at once, by a lean that leaves their feet about where they are.
+        final by = _air.lean(0, l.middle) * .09;
+        n.localTransform = vm.Matrix4.translationValues(-by * l.foot, 0, 0)..storage[4] = by;
+      }
       l.pines?.updateInstanceTransforms((all) {
         for (final t in all) {
           final s = t.storage;
@@ -372,21 +475,110 @@ class ValleyWorld {
     }
   }
 
-  // The far ridge: where the valley closes, wherever you are in it.
+  // The far hills, where the valley closes wherever you are in it: three
+  // ranges, each paler than the one before, with clouds between them.
   Node? _ridge;
+  final _clouds = <(Node, double x, double y, double z, double pace)>[];
+
   void _far() {
     if (_ridge != null) _root.remove(_ridge!);
-    final a = ShapeBuilder(), base = lin(const Color(0xFF8A7A86));
-    int? l, h;
-    for (var x = -230.0; x <= 230; x += 5) {
-      final y = 15 + 22 * noise(x * .022 + 3, 7) + 9 * noise(x * .07, 3) + smooth(40, 150, x.abs()) * 26;
-      final c = _shade.of(base, .15 * math.sin(x * .1), .7, .7);
-      final nl = a.v(x, -14, 0, c), nh = a.v(x, y, -20, c);
-      if (l != null) a.quad(l, nl, h!, nh);
-      l = nl;
-      h = nh;
+    final l = light, near = Color.lerp(const Color(0xFF6A6478), l.shade, .6)!, all = Node();
+    void range(double z, double pale, double step, double Function(double x) high) {
+      final a = ShapeBuilder(), top = lin(Color.lerp(near, l.horizon, pale)!), foot = lin(l.fog);
+      vm.Vector3 at(int i, int j) {
+        final x = i * step + (j.isOdd ? step / 2 : 0) + (hash(i, j + 40) - .5) * step * .5, y = high(x);
+        return switch (j) { 0 => vm.Vector3(x, -14, 26), 1 => vm.Vector3(x, y * (.5 + .16 * hash(i, 9)), 10 + 8 * hash(i, 5)), _ => vm.Vector3(x, y, 0) };
+      }
+
+      // Every face its own shade, like folded paper, and mist at its feet.
+      void face(vm.Vector3 p, vm.Vector3 q, vm.Vector3 r, double most) {
+        final n = (q - p).cross(r - p), up = (n.z < 0 ? -n : n)..normalize(), c = top * (.92 + .5 * up.x * light.dir.$1.sign + .16 * up.y);
+        int v(vm.Vector3 o) => a.v(o.x, o.y, o.z, c + (foot - c) * (.7 * (1 - smooth(0, most, o.y))));
+        a.tri(v(p), v(q), v(r));
+      }
+
+      final n = (300 / step).ceil();
+      for (var i = -n; i < n; i++) {
+        for (var j = 0; j < 2; j++) {
+          final p = at(i, j), q = at(i + 1, j), r = at(i, j + 1), s = at(i + 1, j + 1), most = high(p.x) * .8;
+          if (j.isEven) {
+            face(p, q, r, most);
+            face(q, s, r, most);
+          } else {
+            face(p, s, r, most);
+            face(p, q, s, most);
+          }
+        }
+      }
+      all.add(_mesh(a.build(), as: _plain)..localTransform = vm.Matrix4.translationValues(0, 0, z));
     }
-    _root.add(_ridge = _mesh(a.build()));
+
+    range(0, 0, 11, (x) => 9 + 18 * noise(x * .022 + 3, 7) + 8 * noise(x * .07, 3) + smooth(40, 150, x.abs()) * 26);
+    range(-110, .4, 17, (x) => 22 + 26 * noise(x * .02 + 11, 5) + 14 * noise(x * .06, 8) + smooth(40, 200, x.abs()) * 34);
+    range(-250, .72, 24, (x) => 32 + 40 * noise(x * .017 + 6, 2) + 30 * noise(x * .045, 6) + smooth(50, 240, x.abs()) * 46);
+
+    _clouds.clear();
+    for (var i = 0; i < 7; i++) {
+      final a = ShapeBuilder(), wide = 20 + 16 * hash(i, 61), puffs = 3 + (hash(i, 62) * 2.9).floor();
+      for (var k = 0; k < puffs; k++) {
+        final u = puffs == 1 ? 0.0 : k / (puffs - 1) * 2 - 1, r = wide * (.62 - .3 * u.abs()) * (.8 + .4 * hash(i, 70 + k));
+        _puff(a, u * wide, r * .08, (hash(i, 80 + k) - .5) * 8, r);
+      }
+      final n = _mesh(a.build(), as: _plain);
+      _clouds.add((n, hash(i, 63) * 620, 6 + (382 + 34 * i) * (.155 + .095 * hash(i, 64)), -60 - 34.0 * i, .8 + .5 * hash(i, 65)));
+      all.add(n);
+    }
+    _root.add(_ridge = all);
+  }
+
+  /// One lump of a cloud, flat underneath.
+  void _puff(ShapeBuilder a, double x, double y, double z, double r) {
+    const n = 8, m = 4;
+    final c = lin(light.cloud), under = lin(Color.lerp(light.cloud, light.shade, .5)!);
+    vm.Vector3 at(int i, int j) {
+      final p = i / n * math.pi * 2 + j * .4, q = j / m * math.pi, h = math.cos(q);
+      return vm.Vector3(math.sin(q) * math.sin(p), h < 0 ? h * .16 : h * .62, math.sin(q) * math.cos(p) * .6);
+    }
+
+    for (var j = 0; j < m; j++) {
+      for (var i = 0; i < n; i++) {
+        final k = [at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i + 1, j)], mid = (k[0] + k[1] + k[2] + k[3]);
+        final col = under + (c - under) * smooth(-.1, .85, (mid.y + mid.x * light.dir.$1.sign * .3) / mid.length);
+        final v = [for (final p in k) a.v(x + p.x * r, y + p.y * r, z + p.z * r, col)];
+        a
+          ..tri(v[0], v[1], v[2])
+          ..tri(v[0], v[2], v[3]);
+      }
+    }
+  }
+
+  /// A few birds by day, over the fields ahead of you.
+  late final List<Node> _birds = [
+    for (var i = 0; i < 5; i++)
+      () {
+        final a = ShapeBuilder(), c = lin(const Color(0xFF3A3F63));
+        for (final s in const [-1.0, 1.0]) {
+          a.tri(a.v(0, 0, -.32, c), a.v(0, 0, .22, c), a.v(s * 1.05, .42, .12, c * 1.35));
+        }
+        final n = _mesh(a.build(), as: _plain)..visible = false;
+        _root.add(n);
+        return n;
+      }(),
+  ];
+
+  void _fly(double z, double up) {
+    final near = light.sunDisk > 2 ? _air.birds * (1 - up) : 0.0;
+    for (final (i, n) in _birds.indexed) {
+      n.visible = near > .01;
+      if (!n.visible) continue;
+      // Round and round, and away over the hills when they leave.
+      final t = _air.time, k = smooth(0, 1, near), turn = t * .2 - i * .17 - (i.isEven ? 0 : .06), wide = 13 + i * .9;
+      final x = _map.ownX(z - 48) + 5 + math.sin(turn) * wide, zz = z - 46 + math.cos(turn) * wide * .8 - (1 - k) * 210;
+      final flap = math.sin(t * (7.5 + i * .4) + i * 2) * (.55 + .45 * math.sin(t * .7 + i));
+      n.localTransform = vm.Matrix4.translationValues(x, 13 + i * .8 + (1 - k) * 26 + math.sin(t * .5 + i) * .8, zz)
+        ..rotateY(turn + math.pi / 2)
+        ..scaleByDouble(1, .35 + flap, 1, 1);
+    }
   }
 
   // Changes -------------------------------------------------------------------
@@ -399,7 +591,7 @@ class ValleyWorld {
     if (moved) _measure();
     if (relit) {
       _shade = Shade(light);
-      _pineGeometry = _lanternGeometry = null;
+      _pineGeometry = _farPineGeometry = _lanternGeometry = null;
       _sky();
       _far();
     }
@@ -497,7 +689,7 @@ class ValleyWorld {
         a.quad(at(i / n, s / 4), at((i + 1) / n, s / 4), at(i / n, (s + 1) / 4), at((i + 1) / n, (s + 1) / 4));
       }
     }
-    _root.add(_plot = Node()..add(_mesh(a.build(), layer: 3)));
+    _root.add(_plot = Node()..add(_mesh(a.build(), layer: 4)));
     if (big != null) {
       final s = ShapeBuilder(), z = p.z - (big == Big.arch ? 1.2 : 2.6), x = big == Big.arch ? _map.ownX(z) : p.x;
       landmark(s, _shade, _look.hour, big, color ?? straw, vm.Vector3(x, _map.ground(x, z), z));
@@ -591,14 +783,17 @@ class ValleyWorld {
     ];
   }
 
-  static final _star = lin(const Color(0xFFFFF6E0)), _flame = lin(const Color(0xFFFFC46B)), _warm = lin(const Color(0xFFFFD08A)), _ember = lin(const Color(0xFFFF9A4D));
+  static final _star = lin(const Color(0xFFFFF6E0)), _flame = lin(const Color(0xFFFFC46B)), _warm = lin(const Color(0xFFFFD08A)), _ember = lin(const Color(0xFFFF9A4D)), _firefly = lin(const Color(0xFFD9F27C));
+
+  /// Behind the hills and the clouds.
+  static const _sphere = 780.0;
 
   /// The night sky: a direction, a size and a brightness each.
   static final _night = [
     for (var i = 0; i < _stars; i++)
       () {
         final a = hash(i, 1) * 2.6 - 1.3, e = .1 + hash(i, 2) * .9;
-        return (math.sin(a) * math.cos(e) * 120, math.sin(e) * 120, -math.cos(a) * math.cos(e) * 120, hash(i, 3) > .9 ? 1.6 : .8, .35 + .65 * hash(i, 4));
+        return (math.sin(a) * math.cos(e) * _sphere, math.sin(e) * _sphere, -math.cos(a) * math.cos(e) * _sphere, hash(i, 3) > .9 ? 1.6 : .8, .35 + .65 * hash(i, 4));
       }(),
   ];
 
@@ -613,8 +808,19 @@ class ValleyWorld {
       _eye = z;
       _ask();
     }
-    // The ridge keeps its distance until the real end of the valley is near.
+    if (_near != Chunk.at(z)) {
+      _near = Chunk.at(z);
+      _eye = z;
+      for (final MapEntry(:key, :value) in _living.entries) {
+        value.near(_close(key));
+      }
+    }
+    // The hills keep their distance until the real end of the valley is near.
     _ridge!.localTransform = vm.Matrix4.translation(vm.Vector3(0, 0, math.max(z - 322, _map.endZ - 96)));
+    for (final (n, x, y, back, pace) in _clouds) {
+      n.localTransform = vm.Matrix4.translationValues((x + _air.drift * pace) % 620 - 310, y, back);
+    }
+    _fly(z, up);
 
     var n = 0;
     void put(double x, double y, double z, vm.Vector3 k, double size, double a) {
@@ -657,8 +863,15 @@ class ValleyWorld {
     }
     if (l.stars > 0 && up < 1) {
       for (final (x, y, z, size, k) in _night) {
-        put(eye.x + x, eye.y + y, eye.z + z, _star, size, l.stars * k * (1 - up) * (1 - _air.sky.gloom));
+        put(eye.x + x, eye.y + y, eye.z + z, _star, size * 5, l.stars * k * (1 - up) * (1 - _air.sky.gloom));
       }
+    }
+    // Fireflies when it's getting dark, in the fields you walk through.
+    final dark = l.lamp >= 1 ? _air.stir * (1 - up) * (1 - math.max(_air.sky.rain, _air.sky.snow)) : 0.0;
+    for (var i = 0; i < 18 && dark > .01; i++) {
+      final t = _air.time, side = i.isEven ? 1 : -1, zz = z + 4 - ((hash(i, 91) * 44 - z) % 44 + 44) % 44;
+      final x = _map.ownX(zz) + side * (2.6 + 9 * hash(i, 92)) + math.sin(t * .5 + i * 1.7) * .9, blink = math.max(0.0, math.sin(t * (.9 + .5 * hash(i, 93)) + i * 2.4));
+      put(x, _map.ground(x, zz) + .7 + .5 * hash(i, 94) + math.sin(t * .8 + i) * .3, zz + math.cos(t * .4 + i) * .7, _firefly, .62, dark * blink * blink * .9);
     }
     // Lanterns, nearest first: there's only so much room.
     final (a0, a1) = _map.between(z + 40, z - 300);
@@ -673,6 +886,14 @@ class ValleyWorld {
         a *= fresh;
       }
       put(m.x + _lampLean(m.x, m.z) * _lampHigh, y, m.z, _flame, size, a * (1 + .5 * _air.sky.gloom * (1 - up)));
+      if (m.big == Big.pond && _air.stir > 0 && (m.z - z).abs() < 70) {
+        // Light catching the water.
+        final p = landmarkOf(m);
+        for (var k = 0; k < 6; k++) {
+          final t = _air.time * 1.3 + k * 1.9, turn = hash(k, t.floor()) * 6.3, s = math.sin((t - t.floor()) * math.pi);
+          put(p.x + math.sin(turn) * 1.4 * hash(k, 41), p.y + .25, p.z + math.cos(turn) * 1.1 * hash(k, 42), _star, .5, _air.stir * s * .8 * (1 - up));
+        }
+      }
       if (up <= .02) continue;
       if (_low[i].isNaN) _low[i] = _map.ground(m.fieldX, m.z) + .3;
       put(m.fieldX, _low[i], m.z, _tint[i] ??= lin(m.color), 2.6 * (on && picky ? 1.5 : 1), (on ? 1 : .15) * l.lamp * up * .8);
@@ -735,7 +956,8 @@ class ValleyWorld {
   late final List<Node> samples = () {
     final pines = InstancedMesh(geometry: _pine(), material: UnlitMaterial())..addInstance(vm.Matrix4.identity());
     final lanterns = InstancedMesh(geometry: _lantern(), material: UnlitMaterial()..doubleSided = true)..addInstance(vm.Matrix4.identity());
-    return [Node()..addComponent(InstancedMeshComponent(pines)), Node()..addComponent(InstancedMeshComponent(lanterns))];
+    final bit = (ShapeBuilder()..tri(0, 0, 0)..v(0, 0, 0, vm.Vector3.zero(), 0)).build();
+    return [_mesh(bit, as: _shadow), _mesh(bit, as: _pool), Node()..addComponent(InstancedMeshComponent(pines)), Node()..addComponent(InstancedMeshComponent(lanterns))];
   }();
 
   void dispose() {
@@ -749,7 +971,22 @@ class ValleyWorld {
 class _Living {
   InstancedMesh? pines, lanterns;
 
+  /// What grows here, how high the ground is under it, and where its middle is.
+  Node? crops;
+  double foot = 0, middle = 0;
+
   /// Where each lantern stands when it's still.
   final lampAt = <double>[];
   final crowns = <(double, double, double, Node)>[];
+
+  /// What's drawn only close by, and what's drawn instead of it further off.
+  final fine = <Node>[], rough = <Node>[];
+  void near(bool on) {
+    for (final n in fine) {
+      n.visible = on;
+    }
+    for (final n in rough) {
+      n.visible = !on;
+    }
+  }
 }

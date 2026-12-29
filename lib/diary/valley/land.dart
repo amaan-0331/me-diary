@@ -60,7 +60,26 @@ enum Hour {
 }
 
 class Light {
-  const Light(this.zenith, this.horizon, this.sun, this.shade, this.dir, this.fog, this.fogDensity, this.lamp, this.sunDisk, this.fields, this.stars, this.holds);
+  const Light(
+    this.zenith,
+    this.horizon,
+    this.sun,
+    this.shade,
+    this.dir,
+    this.fog,
+    this.fogDensity,
+    this.lamp,
+    this.sunDisk,
+    this.fields,
+    this.stars,
+    this.holds, {
+    required this.soil,
+    required this.cast,
+    required this.reach,
+    required this.pool,
+    required this.cover,
+    required this.cloud,
+  });
 
   final Color zenith, horizon, sun, shade, fog;
   final (double, double, double) dir;
@@ -69,12 +88,36 @@ class Light {
   /// How far a feeling's colour holds against the colour of the light, from 0
   /// to 1: a low sun would turn calm green and heavy blue into the same grey.
   final double holds;
+
+  /// How much light bare land gets: enough for a shadow to show on it.
+  final double soil;
+
+  /// The colour of a shadow, as strong as it gets: never black.
+  final Color cast;
+
+  /// How long a shadow may be, for each unit of height. A sun this low would
+  /// draw them right across the valley.
+  final double reach;
+
+  /// How much light a lantern lays on the ground, and how dark a passing
+  /// cloud's shadow is.
+  final double pool, cover;
+  final Color cloud;
+
+  /// Where the shadow of something one unit tall ends, from its foot.
+  (double, double) get shadow {
+    final x = -dir.$1 / dir.$2, z = -dir.$3 / dir.$2, k = math.min(1.0, reach / math.sqrt(x * x + z * z));
+    return (x * k, z * k);
+  }
 }
 
 const lights = {
-  Hour.dusk: Light(Color(0xFF2B2466), Color(0xFFFFB27E), Color(0xFFFFCDA0), Color(0xFF7A5794), (-.16, .12, -.98), Color(0xFFC77796), .0042, 1, 5, 1.4, .28, .8),
-  Hour.night: Light(Color(0xFF070A20), Color(0xFF39437F), Color(0xFF8FA0E0), Color(0xFF1C2150), (.4, .5, -.75), Color(0xFF2A3268), .0044, 1.25, 1.2, .62, 1, 0),
-  Hour.day: Light(Color(0xFF3F8AD2), Color(0xFFDDEFF6), Color(0xFFFFF6E0), Color(0xFF7FA0B8), (-.5, .7, -.4), Color(0xFFC7DEE8), .0042, .45, 6, 1.1, 0, 0),
+  Hour.dusk: Light(Color(0xFF2B2466), Color(0xFFFFB27E), Color(0xFFFFCDA0), Color(0xFF75559C), (.1, .12, -.98), Color(0xFFC77796), .0042, 1, 5, 1.4, .28, .8,
+      soil: 1.5, cast: Color(0x99240F4A), reach: 2.7, pool: .42, cover: .16, cloud: Color(0xFFFFC3A6)),
+  Hour.night: Light(Color(0xFF070A20), Color(0xFF39437F), Color(0xFF8FA0E0), Color(0xFF1C2150), (.4, .5, -.75), Color(0xFF2A3268), .0044, 1.25, 1.2, .62, 1, 0,
+      soil: 1.25, cast: Color(0x99040619), reach: 1.7, pool: .6, cover: 0, cloud: Color(0xFF56629F)),
+  Hour.day: Light(Color(0xFF3F8AD2), Color(0xFFDDEFF6), Color(0xFFFFF4DA), Color(0xFF7699BE), (-.5, .7, -.4), Color(0xFFC7DEE8), .0042, .45, 6, 1.1, 0, 0,
+      soil: 1.12, cast: Color(0x94142A55), reach: 1.3, pool: 0, cover: .26, cloud: Color(0xFFFFFFFF)),
 };
 
 vm.Vector3 lin(Color c) {
@@ -99,18 +142,32 @@ Color fieldColor(Feeling? f) {
   return Color.from(alpha: 1, red: u(c.r), green: u(c.g), blue: u(c.b));
 }
 
+/// What grows in a field, so a feeling has a shape as well as a colour. Hard
+/// days grow something too.
+enum Crop {
+  wheat,
+  clover,
+  lavender,
+  poppies;
+
+  static Crop? of(Feeling? f) => f == null ? null : f.y >= 0 ? (f.x >= 0 ? wheat : poppies) : (f.x >= 0 ? clover : lavender);
+}
+
 /// Your own path: warm white, so it's never mistaken for anyone else's.
 const ownPath = Color(0xFFFFF0D8);
 
 /// One entry in the valley: a lantern beside your path, and its field beside
 /// the path of whoever was there.
 class Memory {
-  const Memory({required this.id, required this.t, required this.z, required this.x, required this.fieldX, required this.color, required this.people, this.big, this.weather});
+  const Memory({required this.id, required this.t, required this.z, required this.x, required this.fieldX, required this.color, required this.people, this.crop, this.big, this.weather});
 
   final String id;
   final double t, z, x, fieldX;
   final Color color;
   final List<String> people;
+
+  /// None where no feeling was kept: a field already harvested.
+  final Crop? crop;
   final Big? big;
 
   /// What the sky was doing, when that was kept with the entry.
@@ -231,6 +288,7 @@ class ValleyMap {
         fieldX: near ? x + side * 2.4 : (path + side * (1.2 + r2 * 1.8)).clamp(-32.0, 31.0),
         color: fieldColor(e.feeling),
         people: who,
+        crop: Crop.of(e.feeling),
         big: e.big,
         weather: e.weather?.condition,
       ));

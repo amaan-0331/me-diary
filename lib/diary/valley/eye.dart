@@ -46,11 +46,24 @@ class Eye {
   Memory? at;
   vm.Vector3? plot;
 
+  /// How nearly you stand at a big day, 0 to 1.
+  double get _big {
+    final all = world.stops, i = motion.u.floor().clamp(0, all.length - 1), k = motion.u - i;
+    double at(int i) => i < all.length && all[i].memory?.big != null ? 1 : 0;
+    return (at(i) * (1 - ease(k)) + at(i + 1) * ease(k)) * motion.calm;
+  }
+
   PerspectiveCamera get camera {
     final map = world.map, zu = world.zAt(motion.u), z0 = zu + 7.2, k = ease(up);
     double own(double on) => map.ownX(zu - on);
     final x = own(0) * .85, ahead = own(16) * .5 + own(5) * .5, lift = (1 - motion.calm) * 1.9;
     final gp = vm.Vector3(x, map.ground(x, z0 + 9) + 4.6 + lift, z0 + 9.5), gt = vm.Vector3(x + (ahead - x) * .5, map.ground(x, z0 - 20) + 1.2, z0 - 24);
+    // A day that mattered opens out in front of you: a step back and up.
+    final big = _big * (1 - k);
+    gp
+      ..y += .7 * big
+      ..z += 2.2 * big;
+    gt.y += 1.5 * big;
     final o = 34 - 24 * motion.u.clamp(0.0, 1.0) - 33 * low;
     final ap = vm.Vector3(1, 104, z0 + 12 - o), at0 = vm.Vector3(1, 0, z0 - 8 - o), hk = math.pow(k, 1.6).toDouble();
     var p = vm.Vector3(gp.x + (ap.x - gp.x) * k, gp.y + (ap.y - gp.y) * hk, gp.z + (ap.z - gp.z) * k), g = gt + (at0 - gt) * k;

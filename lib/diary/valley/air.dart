@@ -40,6 +40,13 @@ class Air {
   /// 0 when all is still, 1 when the air is moving.
   double stir = 0;
 
+  /// How far the clouds have drifted: they slow down and stop with the rest.
+  double drift = 0;
+
+  /// 0 to 1: how near the birds have come. They take their time arriving, and
+  /// are gone over the hills before all is still.
+  double birds = 0;
+
   Sky sky = Sky.clear;
 
   /// How long since you last moved.
@@ -59,12 +66,14 @@ class Air {
     final lasts = _lasts + 6 * math.max(to.rain, to.snow);
     final want = _quiet < lasts ? 1.0 : 0.0, by = dt / (want > stir ? .8 : _fades);
     stir = want > stir ? math.min(want, stir + by) : math.max(want, stir - by);
+    drift += dt * stir * (.6 + sky.wind);
+    birds = math.min(birds + dt / 7, stir) * (1 - math.max(sky.rain, sky.snow));
     sky = sky.from(to) < .004 ? to : Sky.lerp(sky, to, 1 - math.exp(-dt / .7));
   }
 
   /// For someone who'd rather nothing moved: the light changes, and that's all.
   void still(Sky to) {
-    stir = 0;
+    stir = birds = 0;
     _quiet = double.infinity;
     sky = to;
   }

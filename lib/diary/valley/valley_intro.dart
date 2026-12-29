@@ -9,6 +9,7 @@ import '../first_run/sample_family.dart';
 import '../model.dart';
 import '../store.dart';
 import '../theme.dart';
+import 'air.dart';
 import 'chunk.dart' show Look;
 import 'eye.dart';
 import 'land.dart';
@@ -122,12 +123,15 @@ class _ValleyIntroState extends State<ValleyIntro> with TickerProviderStateMixin
     setState(() {});
   }
 
+  /// Still, and clear.
+  final _air = Air();
+
   /// Once a frame, however much moved.
   void _draw(ValleyWorld w) {
     _dirty = false;
     _cam = (_eye!..up = _up.value).camera;
     w
-      ..haze(ease(_up.value))
+      ..feel(_air, w.zAt(_m.u), ease(_up.value))
       ..draw(
         w.zAt(_m.u),
         _cam.position,

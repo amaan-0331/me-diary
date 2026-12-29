@@ -9,9 +9,9 @@ import 'land.dart';
 
 /// A mesh as plain numbers: made on another isolate, uploaded on this one.
 class Shape {
-  Shape(this.p, this.c, this.i, this.low, this.high);
+  Shape(this.p, this.c, this.u, this.i, this.low, this.high);
 
-  final Float32List p, c;
+  final Float32List p, c, u;
   final Uint32List i;
   final (double, double, double) low, high;
 
@@ -22,7 +22,10 @@ class ShapeBuilder {
   final _p = <double>[], _c = <double>[], _i = <int>[];
   var _x0 = 1e9, _y0 = 1e9, _z0 = 1e9, _x1 = -1e9, _y1 = -1e9, _z1 = -1e9;
 
-  int v(double x, double y, double z, vm.Vector3 k) {
+  /// How wide the pattern of cloud shadows is before it comes round again.
+  static const sky = 120.0;
+
+  int v(double x, double y, double z, vm.Vector3 k, [double alpha = 1]) {
     _p
       ..add(x)
       ..add(y)
@@ -31,7 +34,7 @@ class ShapeBuilder {
       ..add(k.x)
       ..add(k.y)
       ..add(k.z)
-      ..add(1);
+      ..add(alpha);
     if (x < _x0) _x0 = x;
     if (x > _x1) _x1 = x;
     if (y < _y0) _y0 = y;
@@ -51,7 +54,17 @@ class ShapeBuilder {
     tri(b, e, d);
   }
 
-  Shape build() => Shape(Float32List.fromList(_p), Float32List.fromList(_c), Uint32List.fromList(_i), (_x0, _y0, _z0), (_x1, _y1, _z1));
+  Float32List _under() {
+    final n = _p.length ~/ 3, u = Float32List(n * 2);
+    for (var i = 0; i < n; i++) {
+      u
+        ..[i * 2] = _p[i * 3] / sky
+        ..[i * 2 + 1] = _p[i * 3 + 2] / sky;
+    }
+    return u;
+  }
+
+  Shape build() => Shape(Float32List.fromList(_p), Float32List.fromList(_c), _under(), Uint32List.fromList(_i), (_x0, _y0, _z0), (_x1, _y1, _z1));
 }
 
 /// How the land is lit, and whether one person is picked out.
@@ -96,7 +109,7 @@ class Shade {
 
 /// One stretch of the valley, [size] deep.
 class Chunk {
-  Chunk(this.index, this.land, this.fields, this.paths, this.stands, this.crowns, this.trees, this.lanterns);
+  Chunk(this.index, this.land, this.fallow, this.plain, this.fields, this.paths, this.edges, this.stands, this.crops, this.casts, this.pools, this.crowns, this.trees, this.lanterns);
 
   static const size = 48.0;
 
@@ -106,6 +119,16 @@ class Chunk {
 
   final int index;
   final Shape land, fields, paths, stands;
+
+  /// The days between, furrow by furrow, and what's enough of them further off.
+  final Shape fallow, plain;
+
+  /// The sides of the paths, which only show close by.
+  final Shape edges;
+
+  /// What grows in the fields, the shadows on the ground, and the light the
+  /// lanterns lay on it.
+  final Shape crops, casts, pools;
 
   /// The trees of big days and where they stand, each on its own so that it
   /// can move in the wind.
@@ -136,7 +159,9 @@ class Shaper {
 
   Chunk build(int index) {
     final z0 = Chunk.near(index), z1 = z0 - Chunk.size;
-    return Chunk(index, _land(z0), _fields(z0, z1), _paths(z0, z1), _stands(z0, z1), _crowns(z0, z1), _trees(index, z0, z1), _lanterns(z0, z1));
+    final fields = _fields(z0, z1), trees = _trees(index, z0, z1);
+    final edges = ShapeBuilder(), paths = _paths(z0, z1, edges);
+    return Chunk(index, _land(z0), _fallows.build(), _plains.build(), fields, paths, edges.build(), _stands(z0, z1), _crops.build(), _casts(z0, z1, trees), _pools(z0, z1), _crowns(z0, z1), trees, _lanterns(z0, z1));
   }
 
   bool _dim(Memory m) => look.only != null && !m.people.contains(look.only);
@@ -148,7 +173,7 @@ class Shaper {
       final z = z0 - j * Chunk.size / rows;
       for (final x in _xs) {
         final y = map.ground(x, z), k = smooth(6, 34, y);
-        a.v(x, y, z, shade.ground(map, low + (high - low) * k, x, z, .8 + .3 * noise(x * .3, z * .3)));
+        a.v(x, y, z, shade.ground(map, low + (high - low) * k, x, z, (.8 + .3 * noise(x * .3, z * .3)) * shade.light.soil));
       }
     }
     final w = _xs.length;
@@ -186,11 +211,14 @@ class Shaper {
     }
   }
 
-  static const _fallow = [Color(0xFF6F8457), Color(0xFF8B8A58), Color(0xFF5F7A5C), Color(0xFF94805C), Color(0xFF7B8D6B)];
+  static const _fallow = [Color(0xFF7B8D68), Color(0xFF8C8C69), Color(0xFF6E8469), Color(0xFF928569), Color(0xFF849376)];
   static final _fallowLin = [for (final c in _fallow) lin(c)];
 
   Shape _fields(double z0, double z1) {
     final a = ShapeBuilder(), fields = lights[look.hour]!.fields;
+    _crops = ShapeBuilder();
+    _fallows = ShapeBuilder();
+    _plains = ShapeBuilder();
     // The first days are bare land; the farm grows as the diary does.
     final settled = math.min(1.0, map.memories.length / 14);
     for (var c = 0; c < _cols.length - 1; c++) {
@@ -202,7 +230,9 @@ class Shaper {
         if (here == null && (settled == 0 || hash(c + 31, r) > settled)) continue;
         final za = near - .22, zb = _rowZ(c, r + 1) + .22;
         if (here == null) {
-          _field(a, c, za, zb, _fallowLin[(hash(c, r + 5) * _fallow.length).floor()], hash(r, c) > .5, 1, .86, 2, shade.light.holds * .6);
+          final soil = _fallowLin[(hash(c, r + 5) * _fallow.length).floor()], along = hash(r, c) > .5, k = shade.light.soil, holds = shade.light.holds * .6;
+          _field(_fallows, c, za, zb, soil, along, k, .9 * k, 2, holds);
+          _field(_plains, c, za, zb, soil, along, .95 * k, .95 * k, 2, holds, 1);
           continue;
         }
         final deep = (zb - za) / here.length;
@@ -210,14 +240,15 @@ class Shaper {
           final dim = _dim(m), k = dim ? .5 : fields;
           final calm = m.color == straw || m.color.g > m.color.r * .8;
           _field(a, c, za + deep * i, za + deep * (i + 1) + (i < here.length - 1 ? .12 : 0), dim ? _fallowLin[2] : lin(m.color), here.length == 1 && calm, k * 1.12, k * .72, 3, dim ? 0 : shade.light.holds);
+          if (!dim) _grow(c, za + deep * i, za + deep * (i + 1), m, here.length == 1 && calm);
         }
       }
     }
     return a.build();
   }
 
-  void _field(ShapeBuilder a, int c, double za, double zb, vm.Vector3 base, bool along, double even, double odd, int sub, [double holds = 0]) {
-    final nz = math.max(2, ((za - zb) / .44).round()), n = along ? 12 : nz;
+  void _field(ShapeBuilder a, int c, double za, double zb, vm.Vector3 base, bool along, double even, double odd, int sub, [double holds = 0, int? strips]) {
+    final nz = math.max(2, ((za - zb) / .44).round()), n = strips ?? (along ? 12 : nz);
     // Each furrow is its own strip, so the ribs stay crisp.
     for (var i = 0; i < n; i++) {
       final k = i.isOdd ? odd : even;
@@ -236,20 +267,228 @@ class Shaper {
     }
   }
 
-  Shape _paths(double z0, double z1) {
+  // What grows ----------------------------------------------------------------
+
+  var _crops = ShapeBuilder(), _fallows = ShapeBuilder(), _plains = ShapeBuilder();
+
+  /// Rows of whatever a feeling grows, along the furrows and clear of every
+  /// path. Each plant is two or three flat leaves: paper, like the rest.
+  void _grow(int c, double za, double zb, Memory m, bool along) {
+    final a = _crops, light = shade.light, base = lin(m.color), seed = (hashOf(m.id) * 9999).floor();
+    vm.Vector3 paint(double k, [vm.Vector3? b]) => shade.of(b ?? base, 0, 1, 0, light.fields * k, light.holds);
+    final low = paint(.62), high = paint(1.5), glow = light.pool * 1.5, warm = lin(const Color(0xFFFFB45E)), leaf = paint(.7, lin(const Color(0xFF5F8A58))), deep = za - zb;
+    // It keeps its own colour, only warmer.
+    vm.Vector3 lit(vm.Vector3 c, double by) => vm.Vector3(c.x * (1 + 2.6 * by * warm.x), c.y * (1 + 2.6 * by * warm.y), c.z * (1 + 2.6 * by * warm.z)) + warm * (by * .14);
+    if (m.crop == null) {
+      // Harvested: a few stooks, drying.
+      for (var i = 0; i < 3 && deep > 1; i++) {
+        final z = za - deep * (.2 + .3 * i), x = _colX(c, z) + (_colX(c + 1, z) - _colX(c, z)) * (.2 + .6 * hash(seed, i));
+        if (_busy(x, z, .6)) continue;
+        final y = map.ground(x, z) + .1;
+        for (var k = 0; k < 5; k++) {
+          final p = k / 5 * math.pi * 2, q = (k + 1) / 5 * math.pi * 2, col = shade.of(base, math.sin((p + q) / 2), .5, math.cos((p + q) / 2), light.fields * 1.1, light.holds);
+          a.tri(a.v(x + math.sin(p) * .34, y, z + math.cos(p) * .34, col * .7), a.v(x + math.sin(q) * .34, y, z + math.cos(q) * .34, col * .7), a.v(x, y + .85, z, col * 1.15));
+        }
+      }
+      return;
+    }
+    final rows = math.max(1, (deep / .62).floor()), cols = math.min(9, ((_colX(c + 1, za) - _colX(c, za) - .5) / .5).floor());
+    for (var i = 0; i < rows; i++) {
+      for (var j = 0; j < cols; j++) {
+        final r = hash(seed + i * 17, j), r2 = hash(seed + j * 31, i + 9);
+        final z = za - deep * (i + .5 + (along ? (r - .5) * .7 : 0)) / rows, xa = _colX(c, z) + .35, x = xa + (_colX(c + 1, z) - .35 - xa) * (j + .5 + (along ? 0 : (r - .5) * .7)) / cols;
+        if (_busy(x, z, .25)) continue;
+        // Whatever stands by a lantern is lit by it.
+        final by = glow * math.exp(-((x - m.x) * (x - m.x) + (z - m.z) * (z - m.z)) / 5), foot = lit(low, by * .6), top = lit(high, by);
+        final y = map.ground(x, z) + .08;
+        void blade(double at, double lean, double wide, double tall, vm.Vector3 f, vm.Vector3 t) =>
+            a.tri(a.v(x + at - wide, y, z, f), a.v(x + at + wide, y, z, f), a.v(x + at + lean, y + tall, z + (r2 - .5) * .1, t));
+        switch (m.crop!) {
+          case Crop.wheat:
+            final h = .46 + .2 * r;
+            blade(-.08, -.07, .035, h * .9, foot, top);
+            blade(.05, .06, .04, h, foot, top);
+            blade(.13, .16, .035, h * .8, foot, top);
+          case Crop.clover:
+            final h = .2 + .12 * r;
+            blade(-.1, -.1, .07, h, foot, paint(1.2));
+            blade(.08, .08, .08, h * 1.2, foot, paint(1.3));
+          case Crop.lavender:
+            final h = .42 + .16 * r;
+            blade(0, 0, .02, h * .7, leaf, leaf);
+            blade(-.07, -.05, .05, h, foot, top);
+            blade(.08, .06, .05, h * .85, foot, top);
+          case Crop.poppies:
+            final h = .4 + .24 * r, w = .085 + .03 * r2;
+            blade(0, 0, .02, h, leaf, leaf);
+            if (r2 < .3) continue;
+            final l = a.v(x - w, y + h, z, top), b = a.v(x, y + h - .06, z + .03, paint(.8)), t = a.v(x, y + h + .08, z + .03, top), e = a.v(x + w, y + h, z, top);
+            a
+              ..tri(l, b, t)
+              ..tri(t, b, e);
+        }
+      }
+    }
+  }
+
+  /// Something already stands at a place, or a path runs over it.
+  bool _busy(double x, double z, double room) {
+    for (final t in map.trails) {
+      if (z < t.z0 || z > t.z1) continue;
+      final i = ((z - t.z0) / Trail.step).round().clamp(0, t.x.length - 1);
+      if ((t.x[i] - x).abs() < t.wide[i] + room) return true;
+    }
+    for (final (bx, bz, r) in _bigAt) {
+      if ((bx - x) * (bx - x) + (bz - z) * (bz - z) < (r + room) * (r + room)) return true;
+    }
+    return false;
+  }
+
+  late final _bigAt = <(double, double, double)>[
+    for (final m in map.memories)
+      if (m.big case final b? when b != Big.arch)
+        if (map.landmark(m) case (final x, final z)) (x, z, switch (b) { Big.pond => 2.7, Big.house => 1.9, _ => .8 }),
+  ];
+
+  // Shadows and light on the ground -------------------------------------------
+
+  // Over the paths near you. On the hills the land is shaped more coarsely.
+  double _over(double x, double z) => map.ground(x, z) + (x.abs() < 34 ? .27 : .5);
+
+  /// A band along the ground, soft at its sides: a place, half as wide as it
+  /// is, how soft and how dark at each step.
+  void _band(ShapeBuilder a, vm.Vector3 k, List<(double, double, double, double, double)> at) {
+    List<int>? last;
+    for (final (i, (x, z, w, soft, dark)) in at.indexed) {
+      final p = at[math.max(0, i - 1)], q = at[math.min(at.length - 1, i + 1)];
+      var nx = -(q.$2 - p.$2), nz = q.$1 - p.$1;
+      final l = math.max(1e-6, math.sqrt(nx * nx + nz * nz));
+      nx /= l;
+      nz /= l;
+      int v(double by, double alpha) => a.v(x + nx * by, _over(x + nx * by, z + nz * by), z + nz * by, k, alpha);
+      final now = [v(-w - soft, 0), v(-w, dark), v(w, dark), v(w + soft, 0)];
+      if (last != null) {
+        for (var s = 0; s < 3; s++) {
+          a.quad(last[s], last[s + 1], now[s], now[s + 1]);
+        }
+      }
+      last = now;
+    }
+  }
+
+  /// A round patch: how strong it is from the middle out.
+  void _patch(ShapeBuilder a, vm.Vector3 k, double x, double z, double r, List<double> alpha, [int n = 10]) {
+    final mid = a.v(x, _over(x, z), z, k, alpha.first);
+    List<int>? last;
+    for (var j = 1; j < alpha.length; j++) {
+      final q = r * j / (alpha.length - 1);
+      final ring = [
+        for (var i = 0; i < n; i++)
+          () {
+            final p = i / n * math.pi * 2, px = x + math.sin(p) * q, pz = z + math.cos(p) * q;
+            return a.v(px, _over(px, pz), pz, k, alpha[j]);
+          }(),
+      ];
+      for (var i = 0; i < n; i++) {
+        final e = (i + 1) % n;
+        last == null ? a.tri(mid, ring[i], ring[e]) : a.quad(last[i], last[e], ring[i], ring[e]);
+      }
+      last = ring;
+    }
+  }
+
+  /// Every shadow, worked out once and laid on the ground: long when the sun
+  /// is low, and softer the further it falls from what casts it.
+  Shape _casts(double z0, double z1, Float32List trees) {
+    final (sx, sz) = shade.light.shadow;
+    final a = ShapeBuilder(), k = lin(shade.light.cast), dark = shade.light.cast.a, far = math.sqrt(sx * sx + sz * sz);
+    // Along the shadow of something at x, z: how high, how wide, how dark.
+    void cast(double x, double z, List<(double, double, double)> steps) => _band(a, k, [for (final (h, w, d) in steps) (x + sx * h, z + sz * h, w, .06 + .05 * h, dark * d)]);
+
+    for (var i = 0; i < trees.length; i += 6) {
+      final x = trees[i], z = trees[i + 2], w = trees[i + 4] * .85, tall = trees[i + 5] * 3.2;
+      // Off the back of a hill no one sees it.
+      if (x.abs() > 95) continue;
+      cast(x, z, [(-w * .7 / far, w * .4, 0), (tall * .12, w * .85, 1), (tall * .55, w * .45, .8), (tall, .02, .35)]);
+    }
+    final (i0, i1) = map.between(z0, z1);
+    for (var i = i0; i < i1; i++) {
+      final m = map.memories[i];
+      cast(m.x, m.z, const [(-.03, .05, 0), (0, .05, 1), (.62, .05, .9), (.66, .13, .9), (.95, .13, .75), (1, .1, 0)]);
+      if (m.big == null) continue;
+      final (x, z) = map.landmark(m);
+      void under(double r) => _patch(a, k, x, z, r, [dark * .8, dark * .6, 0]);
+      switch (m.big!) {
+        case Big.tree:
+          under(1.6);
+          cast(x, z, const [(0, .34, .9), (1.4, .26, .8), (2.2, .24, 0)]);
+          final deep = math.sqrt(1.7 * 1.7 + 2.3 * 2.3 / far / far);
+          cast(x, z, [for (var s = 0; s <= 8; s++) (4.0 + deep * (s / 4 - 1), 2.3 * math.sqrt(math.max(0, 1 - (s / 4 - 1) * (s / 4 - 1))), s == 0 ? .8 : .85 - s * .035)]);
+        case Big.tower:
+          under(1.8);
+          cast(x, z, const [(0, .85, 1), (2.6, .7, .9), (5.1, .52, .8), (5.2, .8, .8), (6.3, .5, .7), (7.1, .03, .5)]);
+        case Big.house:
+          under(2.6);
+          final w = (1.25 * sz.abs() + 1.6 * sx.abs()) / far;
+          cast(x, z, [(0, w, .9), (1.2, w, .85), (2.3, w * .35, .6)]);
+        case Big.arch:
+          const s = 1.75;
+          _band(a, k, [
+            for (final (px, h) in [(-2.28, 0.0), (-2.28, 1.0), for (var i = 0; i <= 12; i++) (-math.cos(i / 12 * math.pi) * 2.28, 1.7 + math.sin(i / 12 * math.pi) * 2.5), (2.28, 1.0), (2.28, 0.0)])
+              (x + px * s + sx * h * s, z + sz * h * s, .3, .08 + .06 * h, dark * (.95 - .08 * h)),
+          ]);
+        case Big.pond:
+          under(3.4);
+      }
+    }
+    return a.build();
+  }
+
+  /// Light on the ground under every lantern, and around the days that
+  /// mattered, so they're what you see first when it's dark.
+  Shape _pools(double z0, double z1) {
+    final a = ShapeBuilder(), much = shade.light.pool;
+    if (much == 0) return a.build();
+    final warm = lin(const Color(0xFFFFA550));
+    final (i0, i1) = map.between(z0, z1);
+    for (var i = i0; i < i1; i++) {
+      final m = map.memories[i];
+      if (_dim(m)) continue;
+      // Close together they share the ground, or it would burn out.
+      final (n0, n1) = map.between(m.z + 2.2, m.z - 2.2);
+      final k = much / math.sqrt(math.max(1, n1 - n0));
+      _patch(a, warm, m.x, m.z, 2.5, [k, k * .55, k * .2, 0]);
+      if (m.big == null) continue;
+      final (x, z) = map.landmark(m);
+      _patch(a, lin(Color.lerp(m.color, const Color(0xFFFFB060), .7)!), x, z + 1, m.big == Big.arch ? 7 : 5.5, [much * .75, much * .5, much * .2, 0], 14);
+    }
+    return a.build();
+  }
+
+  /// The paths, and their sides into [e].
+  Shape _paths(double z0, double z1, ShapeBuilder e) {
     final a = ShapeBuilder(), hour = look.hour;
     for (final t in map.trails) {
       if (t.z0 > z0 || t.z1 < z1) continue;
       final on = look.only == null || look.only == t.id || t.isYou;
       final c = lin(t.color) * (on ? (hour == Hour.day ? 1.05 : 1.0) : .16), broad = look.only == t.id ? 1.35 : 1.0;
       final i0 = math.max(0, ((z1 - t.z0) / Trail.step).floor()), i1 = math.min(t.x.length - 1, ((z0 - t.z0) / Trail.step).ceil());
-      int? l, r;
+      // Laid on the land with a side to it, not painted on.
+      final side = c * .46 + shade._shade * .05, foot = side * .7;
+      List<int>? last, lastSides;
       for (var i = i0; i <= i1; i++) {
-        final x = t.x[i], z = t.z0 + i * Trail.step, w = t.wide[i] * broad, up = t.lift[i];
-        final nl = a.v(x - w, map.ground(x - w, z) + up, z, c), nr = a.v(x + w, map.ground(x + w, z) + up, z, c);
-        if (l != null) a.quad(nl, nr, l, r!);
-        l = nl;
-        r = nr;
+        final x = t.x[i], z = t.z0 + i * Trail.step, w = t.wide[i] * broad, up = t.lift[i], out = w + .11;
+        final yl = map.ground(x - w, z), yr = map.ground(x + w, z);
+        final now = [a.v(x - w, yl + up, z, c), a.v(x + w, yr + up, z, c)];
+        final sides = [e.v(x - out, yl + .1, z, foot), e.v(x - w, yl + up, z, side), e.v(x + w, yr + up, z, side), e.v(x + out, yr + .1, z, foot)];
+        if (last != null) {
+          a.quad(now[0], now[1], last[0], last[1]);
+          for (final s in const [0, 2]) {
+            e.quad(sides[s], sides[s + 1], lastSides![s], lastSides[s + 1]);
+          }
+        }
+        lastSides = sides;
+        last = now;
       }
     }
     return a.build();
@@ -297,6 +536,19 @@ class Shaper {
       if ((x - map.ownX(z)).abs() < 7) continue;
       out.addAll([x, map.ground(x, z), z, 0, s, s]);
     }
+    // The way in to a day that mattered closes in between trees, and opens
+    // again as you get there.
+    for (var i = i0; i < i1; i++) {
+      final m = map.memories[i];
+      if (m.big == null || _dim(m)) continue;
+      final (n0, _) = map.between(m.z + 15, m.z);
+      if ([for (var k = n0; k < i; k++) map.memories[k]].any((o) => o.big != null)) continue;
+      for (var k = 0; k < 6; k++) {
+        final side = k.isEven ? 1 : -1, r = hashOf(m.id, 20 + k), z = m.z + 8.2 + (k ~/ 2) * 2.1 + r * .8, x = map.ownX(z) + side * (3.5 + .5 * hashOf(m.id, 30 + k));
+        if (z > map.todayZ - 4 || _busy(x, z, .75)) continue;
+        out.addAll([x, map.ground(x, z) - .1, z, r * 6, .5 + r * .1, 1.25 + r * .5]);
+      }
+    }
     return Float32List.fromList(out);
   }
 
@@ -319,12 +571,16 @@ class Shaper {
 /// way by them.
 void landmark(ShapeBuilder a, Shade shade, Hour hour, Big kind, Color color, vm.Vector3 o, {bool dim = false}) {
   // The arch is tall and wide enough to walk through.
-  final size = kind == Big.arch ? 1.75 : 1.0, dark = hour != Hour.day, own = (dark ? .34 : .1), all = dim ? .45 : 1.0;
+  final size = kind == Big.arch ? 1.75 : 1.0, dark = hour != Hour.day, own = (dark ? .3 : .12), all = dim ? .45 : 1.0;
+  final tint = shade._shade, sky = tint * (3 / (tint.x + tint.y + tint.z)) * .5 + vm.Vector3.all(.5);
+  final (foot, top) = switch (kind) { Big.tree => (1.6, 6.0), Big.arch => (0.0, 3.4), Big.house => (0.0, 2.2), Big.tower => (0.0, 5.0), Big.pond => (-1.0, .2) };
   void face(List<List<double>> q, List<double> n, Color c, [double boost = 1, bool glow = false]) {
     // They face you with the sun behind them, so they carry some light of
-    // their own or they'd be black shapes.
-    final b = lin(c), k = (glow ? b * 1.1 : shade.of(b, n[0], n[1], n[2], boost) + b * (own * boost)) * all;
-    final v = [for (final p in q) a.v(o.x + p[0] * size, o.y + p[1] * size, o.z + p[2] * size, k)];
+    // their own or they'd be black shapes: the cool light of the sky, so the
+    // side in shade is another colour and not only a darker one.
+    final b = lin(c), k = (glow ? b * 1.1 : shade.of(b, n[0], n[1], n[2], boost) + (vm.Vector3(b.x * sky.x, b.y * sky.y, b.z * sky.z) * (own * boost))) * all;
+    // Darker towards the ground, where less of the sky gets in.
+    final v = [for (final p in q) a.v(o.x + p[0] * size, o.y + p[1] * size, o.z + p[2] * size, glow ? k : k * (.7 + .42 * smooth(foot, top, p[1])))];
     for (var i = 1; i < v.length - 1; i++) {
       a.tri(v[0], v[i], v[i + 1]);
     }

@@ -42,6 +42,27 @@ void main() {
     expect(air.stir, 1);
   });
 
+  test('birds take their time coming, are gone before all is still, and stay away in the rain', () {
+    final air = Air()..wake();
+    for (var i = 0; i < 60; i++) {
+      air.advance(1 / 30, Sky.clear);
+    }
+    expect(air.stir, 1);
+    expect(air.birds, inExclusiveRange(.1, .5));
+    settles(air, Sky.clear);
+    expect(air.birds, 0);
+    // The clouds stop where they are.
+    final at = air.drift;
+    expect(at, greaterThan(1));
+    air.advance(1, Sky.clear);
+    expect(air.drift, at);
+    air.wake();
+    for (var i = 0; i < 200; i++) {
+      air.advance(1 / 30, Sky.of('storm'));
+    }
+    expect(air.birds, lessThan(.01));
+  });
+
   test('for someone who wants no motion, only the light changes', () {
     final air = Air()
       ..wake()

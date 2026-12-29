@@ -737,6 +737,9 @@ class _ValleyPageState extends State<ValleyPage> with TickerProviderStateMixin, 
     );
   }
 
+  /// Readable against the sky, whatever passes behind it.
+  static TextStyle _clear(TextStyle s) => s.copyWith(shadows: const [Shadow(color: Color(0x8C1A1030), blurRadius: 14), Shadow(color: Color(0x591A1030), blurRadius: 4)]);
+
   Widget _title(DiaryStore store, bool today, double t) {
     final w = _world!, p = w.look.only == null ? null : store.person(w.look.only!), now = DateTime.now();
     if (p != null) {
@@ -749,7 +752,7 @@ class _ValleyPageState extends State<ValleyPage> with TickerProviderStateMixin, 
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(p.called, maxLines: 2, overflow: TextOverflow.ellipsis, style: Txt.serif(36, color: p.color, height: 1.1)),
+              Text(p.called, maxLines: 2, overflow: TextOverflow.ellipsis, style: _clear(Txt.serif(36, color: p.color, height: 1.1))),
               const SizedBox(height: 4),
               Text(
                 n.isEmpty
@@ -757,7 +760,7 @@ class _ValleyPageState extends State<ValleyPage> with TickerProviderStateMixin, 
                     : n.length == 1
                     ? 'One memory, ${n.first.date.year}'
                     : '${n.length} memories, ${n.last.date.year == n.first.date.year ? n.first.date.year : '${n.last.date.year} to ${n.first.date.year}'}',
-                style: Txt.sans(15, color: cream),
+                style: _clear(Txt.sans(15, color: cream)),
               ),
               const SizedBox(height: 2),
               Text('About ${p.called}', style: Txt.sans(15, color: flame, weight: FontWeight.w600)),
@@ -780,8 +783,8 @@ class _ValleyPageState extends State<ValleyPage> with TickerProviderStateMixin, 
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          FittedBox(fit: BoxFit.scaleDown, child: Text(today ? weekdayName(now) : '$year', maxLines: 1, style: Txt.serif(38, color: cream, height: 1.1))),
-          if (sub.isNotEmpty) ...[const SizedBox(height: 4), Text(sub, style: Txt.sans(15, color: cream))],
+          FittedBox(fit: BoxFit.scaleDown, child: Text(today ? weekdayName(now) : '$year', maxLines: 1, style: _clear(Txt.serif(38, color: cream, height: 1.1)))),
+          if (sub.isNotEmpty) ...[const SizedBox(height: 4), Text(sub, style: _clear(Txt.sans(15, color: cream)))],
         ],
       ),
     );
@@ -1021,12 +1024,14 @@ class _ValleyPageState extends State<ValleyPage> with TickerProviderStateMixin, 
     final used = [Rect.fromLTRB(size.width - 76, size.height - 356 - pad.bottom, size.width, size.height)];
     final z0 = w.zAt(_m.u);
     var lastY = 1e9;
+    // Clear of the title, which has a line more with someone picked.
+    final top = pad.top + (w.look.only == null ? 92 : 122);
     for (var y = map.nowT.floor(); y > map.born; y--) {
       final z = map.zOf(y.toDouble());
       if (z > z0 + 40) continue;
       if (z < z0 - 300) break;
       final s = lens.at(-20, 0, z);
-      if (s == null || s.dy < 140 || s.dy > floor || (lastY - s.dy).abs() < 34) continue;
+      if (s == null || s.dy < top || s.dy > floor || (lastY - s.dy).abs() < 34) continue;
       lastY = s.dy;
       out.add(Positioned(left: 8, top: s.dy - 9, child: IgnorePointer(child: Opacity(opacity: k * .85, child: Text('$y', style: Txt.sans(12, color: cream, weight: FontWeight.w600))))));
     }

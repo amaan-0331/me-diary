@@ -78,10 +78,11 @@ void main() {
     w.reset();
     final s = Shaper(map, const Look(Hour.dusk)), ready = w.elapsedMilliseconds;
     w.reset();
-    var verts = 0;
+    var verts = 0, far = 0;
     for (var i = 40; i < 60; i++) {
       final c = s.build(i);
-      verts += (c.land.p.length + c.fields.p.length + c.paths.p.length + c.stands.p.length) ~/ 3;
+      verts += [c.land, c.fallow, c.fields, c.paths, c.edges, c.stands, c.crops, c.casts, c.pools].fold(0, (n, s) => n + s.p.length) ~/ 3;
+      far += [c.land, c.plain, c.fields, c.paths, c.stands].fold(0, (n, s) => n + s.i.length) ~/ 3;
     }
     final each = w.elapsedMilliseconds / 20;
     printOnFailure('land $laid ms, sowing $ready ms, a chunk $each ms, ${verts ~/ 20} points, ${(map.todayZ - map.endZ).round()} long');
@@ -89,6 +90,51 @@ void main() {
     print('land $laid ms, sowing $ready ms, a chunk $each ms, ${verts ~/ 20} points, ${(map.todayZ - map.endZ).round()} long');
     expect(map.memories.length, 5000);
     expect(each, lessThan(400));
+    // What a phone has to draw for one stretch, however full it is.
+    expect(verts ~/ 20, lessThan(45000));
+    // Most of what's in view is far off, and far simpler (triangles).
+    expect(far ~/ 20, lessThan(16000));
+  });
+
+  test('every feeling grows something of its own, and nothing grows on a path', () async {
+    expect(Crop.of(null), isNull);
+    expect({for (final f in const [Feeling(.5, .5), Feeling(.5, -.5), Feeling(-.5, -.5), Feeling(-.5, .5)]) Crop.of(f)}, Crop.values.toSet());
+    final store = await sampleStore(), map = ValleyMap.of(store), s = Shaper(map, const Look(Hour.day));
+    var plants = 0;
+    for (var i = -1; i < Chunk.at(map.endZ) + 1; i++) {
+      final p = s.build(i).crops.p;
+      // The feet of each leaf are its first two points.
+      for (var v = 0; v + 8 < p.length; v += 9) {
+        plants++;
+        for (final t in map.trails) {
+          if (p[v + 2] < t.z0 || p[v + 2] > t.z1) continue;
+          expect((t.at(p[v + 2]) - p[v]).abs(), greaterThan(t.wide[((p[v + 2] - t.z0) / Trail.step).round().clamp(0, t.x.length - 1)] * .5), reason: 'on ${t.id}');
+        }
+      }
+    }
+    expect(plants, greaterThan(100));
+  });
+
+  test('shadows are long when the sun is low, fall away from it, and are never black', () async {
+    double long(Hour h) {
+      final (x, z) = lights[h]!.shadow;
+      return sqrt(x * x + z * z);
+    }
+
+    expect(long(Hour.dusk), greaterThan(long(Hour.night)));
+    expect(long(Hour.night), greaterThan(long(Hour.day)));
+    final map = ValleyMap.of(await sampleStore());
+    for (final h in Hour.values) {
+      final l = lights[h]!;
+      final (x, z) = l.shadow;
+      expect(x * l.dir.$1 + z * l.dir.$3, isNegative, reason: h.name);
+      expect(l.cast.a, lessThan(.65), reason: h.name);
+      final c = Shaper(map, Look(h)).build(0);
+      expect(c.casts.isEmpty, isFalse, reason: h.name);
+      expect(c.casts.p.every((v) => v.isFinite), isTrue, reason: h.name);
+      // By day the lanterns light nothing.
+      expect(c.pools.isEmpty, h == Hour.day, reason: h.name);
+    }
   });
 
   test('a life in steps: from the first memory to today, big days in, no long gaps', () {
